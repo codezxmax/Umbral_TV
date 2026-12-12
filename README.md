@@ -68,8 +68,9 @@ Umbral revisa cada 6 horas si hay una versión nueva. Cuando la hay, muestra un 
 
 ## 🛠️ Si algo sale mal
 
+- **Al salir de una app aparece el inicio antiguo:** abre `instalar.bat` otra vez y acepta desactivar el inicio antiguo.
 - **Olvidaste el PIN:** `adb shell pm clear com.codezxmax.umbral` (vuelve a 1234).
-- **Quieres volver al inicio de siempre:** `adb uninstall com.codezxmax.umbral`
+- **Quieres volver al inicio de siempre:** `adb shell pm enable com.google.android.tvlauncher` y después `adb uninstall com.codezxmax.umbral`
 
 ## 📄 Licencia
 

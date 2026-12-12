@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.2.1
+
+- Al salir de Netflix u otra app ya no queda el inicio antiguo de Android TV: siempre vuelve Umbral.
+- `instalar.bat` deja a Umbral como inicio predeterminado también en Android 10 o más nuevo, y ofrece desactivar el inicio antiguo (se puede revertir).
+- Si Umbral deja de ser el inicio predeterminado, el menú avisa y ofrece arreglarlo.
+
 ## 0.2.0
 
 - Umbral avisa cuando sale una versión nueva y la instala desde el menú (aviso arriba o *Sistema › Actualizar*).

@@ -24,6 +24,7 @@ public final class Bridge {
             o.put("pinLength", Store.pinLength(activity));
             o.put("pinDefault", Store.pinIsDefault(activity));
             o.put("service", UmbralService.isEnabled(activity));
+            o.put("home", UmbralService.isDefaultHome(activity));
             o.put("version", Updater.currentName(activity));
             JSONObject update = Updater.pending(activity);
             if (update != null) o.put("update", update);
@@ -81,6 +82,12 @@ public final class Bridge {
     @JavascriptInterface
     public void openAccessibility() {
         if (!Store.isLocked(activity)) activity.openSystemScreen(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+    }
+
+    /** Pide dejar a Umbral como inicio predeterminado (o explica cómo hacerlo). */
+    @JavascriptInterface
+    public void fixHome() {
+        if (!Store.isLocked(activity)) activity.fixHome();
     }
 
     @JavascriptInterface

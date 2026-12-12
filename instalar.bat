@@ -107,14 +107,45 @@ if not defined CUR (
 rem Permite que Umbral instale sus propias actualizaciones (Android igual pide confirmarlas)
 "%ADB%" -s %DEV% shell appops set %PKG% REQUEST_INSTALL_PACKAGES allow >nul 2>nul
 
-rem Intenta dejar Umbral como inicio de la tele. Si no se puede, igual funciona por el servicio.
+rem ---------- Umbral como inicio de la tele ----------
+rem set-home-activity sirve hasta Android 9; desde Android 10 el inicio se elige con "role".
 "%ADB%" -s %DEV% shell cmd package set-home-activity %PKG%/.MainActivity >nul 2>nul
-"%ADB%" -s %DEV% shell am start -n %PKG%/.MainActivity >nul 2>nul
+"%ADB%" -s %DEV% shell cmd role add-role-holder android.app.role.HOME %PKG% >nul 2>nul
+call :es_inicio
+if "!INICIO!"=="si" goto :inicio_listo
+
+echo.
+echo Android TV todavia puede volver a su inicio antiguo, por ejemplo al salir de Netflix.
+echo Para que siempre aparezca Umbral puedo desactivar ese inicio. Se puede revertir cuando quieras.
+:preguntar_inicio
+set "RESP="
+set /p "RESP=Desactivar el inicio antiguo de Android TV? (S/N): "
+if /i "!RESP!"=="N" goto :inicio_listo
+if /i not "!RESP!"=="S" goto :preguntar_inicio
+for %%L in (com.google.android.tvlauncher com.google.android.leanbacklauncher) do (
+  "%ADB%" -s %DEV% shell pm disable-user --user 0 %%L >nul 2>nul
+)
+"%ADB%" -s %DEV% shell cmd package set-home-activity %PKG%/.MainActivity >nul 2>nul
+"%ADB%" -s %DEV% shell cmd role add-role-holder android.app.role.HOME %PKG% >nul 2>nul
+call :es_inicio
+if "!INICIO!"=="si" (
+  echo Listo: el inicio antiguo quedo desactivado y Umbral es el inicio de la tele.
+  echo Para reactivarlo: adb shell pm enable com.google.android.tvlauncher
+) else (
+  echo No pude dejar a Umbral como inicio. Igual vuelve a Umbral gracias a su servicio.
+)
+
+:inicio_listo
+if "!INICIO!"=="si" (
+  "%ADB%" -s %DEV% shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >nul 2>nul
+) else (
+  "%ADB%" -s %DEV% shell am start -n %PKG%/.MainActivity >nul 2>nul
+)
 del "%TMPF%" >nul 2>nul
 
 echo.
 echo Listo: Umbral quedo instalado y abierto en la tele.
-echo PIN inicial: 1234. Cambialo en Sistema ^> Cambiar PIN.
+echo Si es la primera vez, el PIN es 1234. Cambialo en Sistema ^> Cambiar PIN.
 echo Las versiones nuevas te van a aparecer como aviso en el menu de Umbral.
 pause
 exit /b 0
@@ -128,3 +159,10 @@ exit /b 1
 echo No se pudo instalar. Revisa que la depuracion siga activa y vuelve a abrir este archivo.
 pause
 exit /b 1
+
+rem ---------- Deja INICIO=si si Android abre Umbral al ir al inicio ----------
+:es_inicio
+set "INICIO=no"
+"%ADB%" -s %DEV% shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME > "%TMPF%" 2>nul
+findstr /c:"%PKG%/" "%TMPF%" >nul && set "INICIO=si"
+exit /b 0

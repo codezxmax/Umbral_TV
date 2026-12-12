@@ -2,6 +2,7 @@ package com.codezxmax.umbral;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.role.RoleManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -50,6 +51,7 @@ public class MainActivity extends Activity {
 
     /** true mientras Umbral está en primer plano. */
     static volatile boolean visible;
+    private static final int PEDIR_INICIO = 7;
 
     private WebView web;
     private boolean ready;
@@ -195,6 +197,36 @@ public class MainActivity extends Activity {
 
     void openSystemScreen(String action) {
         start(new Intent(action));
+    }
+
+    /**
+     * Pide a Android que Umbral sea el inicio predeterminado. Muchas teles no tienen esa pantalla;
+     * entonces la página explica que basta con abrir instalar.bat de nuevo.
+     */
+    void fixHome() {
+        runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager roles = getSystemService(RoleManager.class);
+                if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)
+                        && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
+                    try {
+                        startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), PEDIR_INICIO);
+                        return;
+                    } catch (ActivityNotFoundException ignored) {
+                        // la tele no tiene esa pantalla
+                    }
+                }
+            }
+            if (!start(new Intent(Settings.ACTION_HOME_SETTINGS))) js("umbral.homeHelp()");
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PEDIR_INICIO) return;
+        js("umbral.sync()");
+        if (!UmbralService.isDefaultHome(this)) js("umbral.homeHelp()");
     }
 
     void checkUpdate() {

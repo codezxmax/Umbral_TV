@@ -7,8 +7,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -17,12 +20,14 @@ import android.view.accessibility.AccessibilityEvent;
 
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /**
  * Servicio de accesibilidad de Umbral. Android lo arranca solo al prender el TV y:
  *  - muestra el inicio de sesión al encender y al volver del modo de espera,
  *  - hace que el botón Inicio del control abra Umbral en vez del inicio de Android TV,
+ *  - si el inicio de Android TV aparece (por ejemplo, al salir de Netflix), vuelve a Umbral,
  *  - mientras la sesión esté bloqueada, vuelve a Umbral si se abre otra app.
  * Se desactiva en Ajustes > Accesibilidad > Umbral.
  */
@@ -46,11 +51,17 @@ public class UmbralService extends AccessibilityService {
     private static final String ASSISTANT = "com.google.android.katniss";
     private static final long MIN_GAP_MS = 700;
     private static final long FRESH_BOOT_MS = 10 * 60 * 1000L;
+    /** Si después de abrir Umbral el inicio de Android TV sigue adelante, se vuelve a intentar. */
+    private static final long CHECK_MS = 900;
+    private static final int MAX_RETRIES = 3;
 
     private final Set<String> otherHomes = new HashSet<>();   // "paquete/clase" de otros inicios
     private final Set<String> allowed = new HashSet<>();
     private final Set<String> keyboards = new HashSet<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private String previous;
+    private boolean onStockHome;   // lo último que apareció es un inicio que no es Umbral
+    private int retries;
     private long lastShown;
     private boolean registered;
 
@@ -64,6 +75,16 @@ public class UmbralService extends AccessibilityService {
                 refresh();
                 if (Store.isLocked(c)) show(MainActivity.EXTRA_LOCK, true);
             }
+        }
+    };
+
+    private final Runnable check = new Runnable() {
+        @Override
+        public void run() {
+            if (!onStockHome || MainActivity.visible || retries >= MAX_RETRIES) return;
+            retries++;
+            show(currentExtra(), true);
+            handler.postDelayed(this, CHECK_MS);
         }
     };
 
@@ -90,19 +111,35 @@ public class UmbralService extends AccessibilityService {
         CharSequence p = e.getPackageName();
         if (p == null) return;
         String pkg = p.toString();
+        if (isOverlay(pkg)) return;   // teclados y avisos del sistema no cambian nada
         String prev = previous;
-        if (!isOverlay(pkg)) previous = pkg;
-        if (pkg.equals(getPackageName())) return;
+        previous = pkg;
 
-        CharSequence cls = e.getClassName();
-        boolean stockHome = STOCK_LAUNCHERS.contains(pkg)
-                || (cls != null && otherHomes.contains(pkg + "/" + cls));
-        // Se llegó al inicio de Android TV desde otra app (p. ej. con Atrás): mostrar Umbral.
-        // Si viene del Asistente se deja, para no cortar los resultados de búsqueda por voz.
-        if (stockHome && !pkg.equals(prev) && !ASSISTANT.equals(prev)) {
-            show(Store.isLocked(this) ? MainActivity.EXTRA_LOCK : MainActivity.EXTRA_HOME, false);
+        if (pkg.equals(getPackageName())) {
+            onStockHome = false;
+            handler.removeCallbacks(check);
             return;
         }
+
+        CharSequence cls = e.getClassName();
+        String clase = cls != null ? cls.toString() : "";
+        onStockHome = STOCK_LAUNCHERS.contains(pkg) || otherHomes.contains(pkg + "/" + clase);
+        if (onStockHome) {
+            // Una búsqueda por voz que el inicio de Android TV muestre después del Asistente se deja.
+            if (ASSISTANT.equals(prev) && clase.toLowerCase(Locale.ROOT).contains("search")) {
+                onStockHome = false;
+                return;
+            }
+            // Cada vez que aparezca el inicio de Android TV se vuelve a Umbral, y se revisa
+            // que haya quedado adelante por si Android lo tapó durante la animación.
+            show(currentExtra(), false);
+            retries = 0;
+            handler.removeCallbacks(check);
+            handler.postDelayed(check, CHECK_MS);
+            return;
+        }
+
+        handler.removeCallbacks(check);
         if (Store.isLocked(this) && !allowed.contains(pkg)) {
             show(MainActivity.EXTRA_LOCK, false);
         }
@@ -113,7 +150,7 @@ public class UmbralService extends AccessibilityService {
     protected boolean onKeyEvent(KeyEvent event) {
         if (event.getKeyCode() != KeyEvent.KEYCODE_HOME) return false;
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-            show(Store.isLocked(this) ? MainActivity.EXTRA_LOCK : MainActivity.EXTRA_HOME, true);
+            show(currentExtra(), true);
         }
         return true;
     }
@@ -125,6 +162,7 @@ public class UmbralService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacks(check);
         if (registered) {
             try {
                 unregisterReceiver(screen);
@@ -136,17 +174,24 @@ public class UmbralService extends AccessibilityService {
         super.onDestroy();
     }
 
+    private String currentExtra() {
+        return Store.isLocked(this) ? MainActivity.EXTRA_LOCK : MainActivity.EXTRA_HOME;
+    }
+
     private void show(String extra, boolean force) {
         long now = SystemClock.uptimeMillis();
         if (!force && (MainActivity.visible || now - lastShown < MIN_GAP_MS)) return;
         lastShown = now;
-        Intent i = new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(extra, true);
+        // Si Umbral es el inicio predeterminado se abre como inicio: así Android vuelve solo a
+        // Umbral cuando se cierra una app. Si no, se abre directo.
+        Intent i = isDefaultHome(this)
+                ? new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                : new Intent(this, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(extra, true);
         try {
             startActivity(i);
         } catch (RuntimeException ignored) {
-            // si no se pudo abrir, no se insiste
+            // si no se pudo abrir, lo reintenta la revisión
         }
     }
 
@@ -156,11 +201,21 @@ public class UmbralService extends AccessibilityService {
 
     /** Recalcula qué otros inicios hay instalados y qué ventanas se permiten sobre el bloqueo. */
     private void refresh() {
+        PackageManager pm = getPackageManager();
+
+        // Apps que se abren desde la lista de apps (como "TV" o las entradas HDMI de algunas
+        // marcas): aunque también se declaren como inicio, no se reemplazan.
+        Set<String> launchable = new HashSet<>();
+        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(category);
+            for (ResolveInfo ri : pm.queryIntentActivities(i, 0)) launchable.add(ri.activityInfo.packageName);
+        }
+
         otherHomes.clear();
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-        for (ResolveInfo ri : getPackageManager().queryIntentActivities(home, 0)) {
+        for (ResolveInfo ri : pm.queryIntentActivities(home, 0)) {
             ActivityInfo ai = ri.activityInfo;
-            if (ai.packageName.equals(getPackageName())) continue;
+            if (ai.packageName.equals(getPackageName()) || launchable.contains(ai.packageName)) continue;
             String cls = ai.targetActivity != null ? ai.targetActivity : ai.name;
             otherHomes.add(ai.packageName + "/" + cls);
         }
@@ -186,5 +241,12 @@ public class UmbralService extends AccessibilityService {
             if (me.equals(ComponentName.unflattenFromString(s))) return true;
         }
         return false;
+    }
+
+    /** ¿Android abre Umbral cuando va al inicio (botón Inicio, al cerrar una app, al prender)? */
+    static boolean isDefaultHome(Context c) {
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo ri = c.getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+        return ri != null && ri.activityInfo != null && c.getPackageName().equals(ri.activityInfo.packageName);
     }
 }

@@ -280,7 +280,7 @@
 
   function renderNotices() {
     const box = $('#notices');
-    const sig = `${st.pinDefault}|${st.service}|${st.update ? st.update.name : ''}`;
+    const sig = `${st.pinDefault}|${st.service}|${st.home}|${st.update ? st.update.name : ''}`;
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.innerHTML = '';
@@ -291,6 +291,10 @@
     if (!st.service) {
       box.appendChild(notice('Para que Umbral aparezca al prender el TV, actívalo en <b>Accesibilidad</b>.',
         'Activar', () => B.openAccessibility()));
+    }
+    if (st.home === false) {
+      box.appendChild(notice('Umbral no es el <b>inicio predeterminado</b>: al salir de una app puede aparecer el inicio antiguo.',
+        'Arreglar', () => B.fixHome()));
     }
     if (st.pinDefault) {
       box.appendChild(notice('Tu PIN todavía es <b>1234</b>.', 'Cambiar PIN', openPinChange));
@@ -549,12 +553,12 @@
 
   /* ---------- aviso breve ---------- */
 
-  function toast(text) {
+  function toast(text, ms = 2600) {
     const t = $('#toast');
     t.textContent = text;
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+    toastTimer = setTimeout(() => { t.hidden = true; }, ms);
   }
 
   /* ---------- arranque ---------- */
@@ -565,6 +569,9 @@
     home,
     updateChecked,
     updateFailed(message) { toast(`No se pudo actualizar: ${message}`); },
+    homeHelp() {
+      toast('Esta tele no deja elegirlo aquí. Abre instalar.bat de nuevo en el PC y acepta desactivar el inicio antiguo.', 7000);
+    },
     reloadApps() {
       appsLoaded = false;
       inputsLoaded = false;
@@ -583,7 +590,8 @@
     const q = new URLSearchParams(location.search);
     const s = {
       name: 'Usuario', locked: !q.has('menu'), pinLength: 4, pinDefault: true, service: !q.has('sin-servicio'),
-      version: '0.2.0', update: q.has('actualizacion') ? { name: '0.2.1', notes: '' } : null,
+      home: !q.has('sin-inicio'),
+      version: '0.2.1', update: q.has('actualizacion') ? { name: '0.3.0', notes: '' } : null,
     };
     let pin = '1234';
     const apps = [
@@ -617,6 +625,7 @@
       openInput: () => true,
       openSettings: () => toast('Abriría los ajustes del TV'),
       openAccessibility: () => toast('Abriría Accesibilidad'),
+      fixHome: () => window.umbral.homeHelp(),
       checkUpdate: () => { setTimeout(() => window.umbral.updateChecked(), 600); },
       installUpdate: () => (s.update ? 'ok' : 'nada'),
       editName: () => {
