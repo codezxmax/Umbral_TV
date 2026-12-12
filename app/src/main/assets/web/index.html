@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Umbral</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<main id="lock" class="screen" hidden>
+  <section class="lock-time">
+    <div class="clock" data-clock>--:--</div>
+    <div class="date" data-date></div>
+  </section>
+  <section class="lock-panel">
+    <div class="avatar" data-initial></div>
+    <div class="who" data-name></div>
+    <div class="hint" id="lock-hint">Ingresa tu PIN</div>
+    <div class="dots" id="lock-dots"></div>
+    <div class="keypad" id="lock-keypad"></div>
+    <p class="msg" id="lock-msg"></p>
+  </section>
+</main>
+
+<main id="home" class="screen" hidden>
+  <div class="scroller" id="home-scroll">
+    <header class="bar">
+      <div>
+        <div class="hello">Hola, <span data-name></span></div>
+        <div class="date" data-date></div>
+      </div>
+      <div class="clock" data-clock>--:--</div>
+    </header>
+
+    <div id="notices"></div>
+
+    <section class="row">
+      <h2>Apps</h2>
+      <div class="grid apps" id="apps"></div>
+    </section>
+
+    <section class="row" id="row-inputs" hidden>
+      <h2>Entradas</h2>
+      <div class="grid tiles" id="inputs"></div>
+    </section>
+
+    <section class="row">
+      <h2>Sistema</h2>
+      <div class="grid tiles" id="system"></div>
+    </section>
+
+    <p class="version" data-version></p>
+  </div>
+</main>
+
+<div class="modal" id="modal" hidden>
+  <div class="sheet">
+    <h3 id="modal-title"></h3>
+    <p class="hint" id="modal-text"></p>
+    <div class="dots" id="modal-dots"></div>
+    <div class="keypad" id="modal-keypad"></div>
+    <p class="msg" id="modal-msg"></p>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+name: Publicar versión
+
+# Compila Umbral en cada push y pull request. Cuando llega a main una versión de
+# app/build.gradle que todavía no tiene release, la compila firmada con la llave de los
+# secretos del repositorio y publica el release con umbral.apk, version.json (lo que lee la
+# app para actualizarse) e Umbral-instalador.zip.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Averiguar la versión
+        id: version
+        run: |
+          nombre=$(sed -n "s/^ *versionName '\(.*\)'.*/\1/p" app/build.gradle)
+          codigo=$(sed -n "s/^ *versionCode \([0-9]*\).*/\1/p" app/build.gradle)
+          etiqueta="v$nombre"
+          publicar=false
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [ "$GITHUB_REF_NAME" != "$etiqueta" ]; then
+              echo "::error::La etiqueta ($GITHUB_REF_NAME) no coincide con versionName ($nombre)."
+              exit 1
+            fi
+            publicar=true
+          elif [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/$etiqueta" > /dev/null; then
+              echo "La versión $nombre ya tiene release; solo se compila."
+            else
+              estado=$?
+              if [ "$estado" -ne 2 ]; then
+                echo "::error::No se pudieron revisar las etiquetas del repositorio."
+                exit 1
+              fi
+              publicar=true
+            fi
+          fi
+          echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
+          echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
+          echo "etiqueta=$etiqueta" >> "$GITHUB_OUTPUT"
+          echo "publicar=$publicar" >> "$GITHUB_OUTPUT"
+
+      - name: Preparar la firma
+        if: steps.version.outputs.publicar == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.UMBRAL_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.UMBRAL_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Faltan los secretos UMBRAL_KEYSTORE_B64 o UMBRAL_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n\t ' | base64 -d > "$RUNNER_TEMP/umbral-release.keystore"
+          echo "UMBRAL_KEYSTORE_FILE=$RUNNER_TEMP/umbral-release.keystore" >> "$GITHUB_ENV"
+
+      - name: Compilar
+        env:
+          PUBLICAR: ${{ steps.version.outputs.publicar }}
+          UMBRAL_KEYSTORE_PASSWORD: ${{ steps.version.outputs.publicar == 'true' && secrets.UMBRAL_KEYSTORE_PASSWORD || '' }}
+        run: |
+          chmod +x gradlew
+          if [ "$PUBLICAR" = "true" ]; then
+            ./gradlew --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk umbral.apk
+            apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+            "$apksigner" verify --print-certs umbral.apk | tee firma.txt
+            if grep -q "CN=Android Debug" firma.txt; then
+              echo "::error::El APK quedó firmado con la llave de depuración."
+              exit 1
+            fi
+          else
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk umbral.apk
+          fi
+
+      - name: Borrar la llave del equipo
+        if: always() && steps.version.outputs.publicar == 'true'
+        run: rm -f "$RUNNER_TEMP/umbral-release.keystore"
+
+      - name: Armar version.json e instalador
+        env:
+          NOMBRE: ${{ steps.version.outputs.nombre }}
+          CODIGO: ${{ steps.version.outputs.codigo }}
+          ETIQUETA: ${{ steps.version.outputs.etiqueta }}
+        run: |
+          awk -v v="$NOMBRE" '$0 ~ "^## "v"([[:space:]]|$)" {f=1; next} /^## / {f=0} f' CHANGELOG.md > notas.md
+          python3 - <<'EOF'
+          import hashlib, json, os
+          apk = open("umbral.apk", "rb").read()
+          repo, etiqueta = os.environ["GITHUB_REPOSITORY"], os.environ["ETIQUETA"]
+          json.dump({
+              "versionCode": int(os.environ["CODIGO"]),
+              "versionName": os.environ["NOMBRE"],
+              "apk": f"https://github.com/{repo}/releases/download/{etiqueta}/umbral.apk",
+              "sha256": hashlib.sha256(apk).hexdigest(),
+              "notas": open("notas.md", encoding="utf-8").read().strip(),
+          }, open("version.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+          EOF
+          mkdir -p instalador/Umbral
+          cp instalar.bat umbral.apk instalador/Umbral/
+          (cd instalador && zip -qr ../Umbral-instalador.zip Umbral)
+          sha256sum umbral.apk
+
+      - name: Guardar como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: umbral-${{ steps.version.outputs.nombre }}
+          retention-days: 14
+          path: |
+            umbral.apk
+            version.json
+            Umbral-instalador.zip
+
+      - name: Publicar el release
+        if: steps.version.outputs.publicar == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.etiqueta }}
+          target_commitish: ${{ github.sha }}
+          name: Umbral ${{ steps.version.outputs.nombre }}
+          body_path: notas.md
+          files: |
+            umbral.apk
+            version.json
+            Umbral-instalador.zip

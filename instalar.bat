@@ -1,0 +1,130 @@
+@echo off
+setlocal EnableDelayedExpansion
+title Instalar Umbral en la tele
+cd /d "%~dp0"
+
+set "PKG=com.codezxmax.umbral"
+set "SVC=%PKG%/%PKG%.UmbralService"
+set "APK=%~dp0umbral.apk"
+set "APKURL=https://github.com/codezxmax/Umbral/releases/latest/download/umbral.apk"
+set "PT=%~dp0platform-tools"
+set "PTZIP=%TEMP%\platform-tools-umbral.zip"
+set "PTURL=https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+set "TMPF=%TEMP%\umbral-adb.txt"
+
+rem ---------- Umbral: el umbral.apk de esta carpeta, o la ultima version publicada ----------
+if exist "%APK%" goto :apk_listo
+echo Descargando la ultima version de Umbral...
+curl.exe -fsSL -o "%APK%" "%APKURL%" 2>nul
+if not exist "%APK%" powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing -Uri '%APKURL%' -OutFile '%APK%'"
+if exist "%APK%" goto :apk_listo
+echo No encuentro umbral.apk ni pude descargarlo. Revisa tu conexion a internet.
+pause
+exit /b 1
+:apk_listo
+
+rem ---------- ADB: el que ya tengas instalado, o el oficial de Google descargado en esta carpeta ----------
+set "ADB="
+where adb > "%TMPF%" 2>nul
+if not errorlevel 1 for /f "usebackq delims=" %%p in ("%TMPF%") do if not defined ADB set "ADB=%%p"
+if not defined ADB if exist "%PT%\adb.exe" set "ADB=%PT%\adb.exe"
+if defined ADB goto :adb_listo
+
+echo Descargando ADB (herramientas oficiales de Google, unos 15 MB)...
+curl.exe -fsSL -o "%PTZIP%" "%PTURL%" 2>nul
+if not exist "%PTZIP%" powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing -Uri '%PTURL%' -OutFile '%PTZIP%'"
+if not exist "%PTZIP%" goto :sin_adb
+tar.exe -xf "%PTZIP%" -C "%~dp0." 2>nul
+if not exist "%PT%\adb.exe" powershell -NoProfile -Command "Expand-Archive -Force -Path '%PTZIP%' -DestinationPath '%~dp0.'"
+del "%PTZIP%" >nul 2>nul
+if not exist "%PT%\adb.exe" goto :sin_adb
+set "ADB=%PT%\adb.exe"
+
+:adb_listo
+echo.
+echo Antes de seguir, en la tele:
+echo   1. Configuracion ^> Preferencias del dispositivo ^> Informacion:
+echo      presiona OK 7 veces sobre "Compilacion".
+echo   2. Preferencias del dispositivo ^> Opciones para desarrolladores:
+echo      activa "Depuracion por USB" (y "Depuracion de red" si aparece).
+echo   3. Configuracion ^> Red e Internet ^> tu red: anota la "Direccion IP".
+echo.
+
+:conectar
+set "IP="
+set /p "IP=IP de la tele (por ejemplo 192.168.1.45): "
+if not defined IP goto :conectar
+set "DEV=%IP%:5555"
+"%ADB%" connect %DEV% >nul 2>nul
+
+:estado
+"%ADB%" -s %DEV% get-state > "%TMPF%" 2>&1
+set "STATE="
+for /f "usebackq delims=" %%s in ("%TMPF%") do if not defined STATE set "STATE=%%s"
+if /i "!STATE!"=="device" goto :conectado
+if not "!STATE:unauthorized=!"=="!STATE!" (
+  echo.
+  echo En la tele aparece "Permitir depuracion?": marca "Permitir siempre" y presiona Aceptar.
+  pause
+  goto :estado
+)
+echo No pude conectarme a %IP%. Revisa la IP y que la depuracion este activa en la tele.
+echo Si tu tele tiene una opcion "Depuracion de red" o "ADB por red", activala tambien.
+echo.
+goto :conectar
+
+:conectado
+echo.
+echo Instalando Umbral...
+"%ADB%" -s %DEV% install -r "%APK%" > "%TMPF%" 2>&1
+type "%TMPF%"
+findstr /c:"INSTALL_FAILED_UPDATE_INCOMPATIBLE" "%TMPF%" >nul
+if errorlevel 1 goto :revisar_instalacion
+echo.
+echo En la tele hay un Umbral firmado con otra llave. Lo desinstalo y lo instalo de nuevo.
+echo El PIN vuelve a 1234.
+"%ADB%" -s %DEV% uninstall %PKG% >nul 2>nul
+"%ADB%" -s %DEV% install -r "%APK%" > "%TMPF%" 2>&1
+type "%TMPF%"
+:revisar_instalacion
+findstr /c:"Success" "%TMPF%" >nul
+if errorlevel 1 goto :fallo_instalar
+
+rem Activa el servicio de Umbral sin borrar otros servicios de accesibilidad que ya existan
+"%ADB%" -s %DEV% shell settings get secure enabled_accessibility_services > "%TMPF%" 2>nul
+set "CUR="
+for /f "usebackq delims=" %%a in ("%TMPF%") do if not defined CUR set "CUR=%%a"
+if /i "!CUR!"=="null" set "CUR="
+set "NEW=!CUR!"
+if not defined CUR (
+  set "NEW=%SVC%"
+) else (
+  if "!CUR:%PKG%=!"=="!CUR!" set "NEW=!CUR!:%SVC%"
+)
+"%ADB%" -s %DEV% shell settings put secure enabled_accessibility_services '!NEW!'
+"%ADB%" -s %DEV% shell settings put secure accessibility_enabled 1
+
+rem Permite que Umbral instale sus propias actualizaciones (Android igual pide confirmarlas)
+"%ADB%" -s %DEV% shell appops set %PKG% REQUEST_INSTALL_PACKAGES allow >nul 2>nul
+
+rem Intenta dejar Umbral como inicio de la tele. Si no se puede, igual funciona por el servicio.
+"%ADB%" -s %DEV% shell cmd package set-home-activity %PKG%/.MainActivity >nul 2>nul
+"%ADB%" -s %DEV% shell am start -n %PKG%/.MainActivity >nul 2>nul
+del "%TMPF%" >nul 2>nul
+
+echo.
+echo Listo: Umbral quedo instalado y abierto en la tele.
+echo PIN inicial: 1234. Cambialo en Sistema ^> Cambiar PIN.
+echo Las versiones nuevas te van a aparecer como aviso en el menu de Umbral.
+pause
+exit /b 0
+
+:sin_adb
+echo No pude descargar ADB. Revisa tu conexion a internet y vuelve a abrir este archivo.
+pause
+exit /b 1
+
+:fallo_instalar
+echo No se pudo instalar. Revisa que la depuracion siga activa y vuelve a abrir este archivo.
+pause
+exit /b 1

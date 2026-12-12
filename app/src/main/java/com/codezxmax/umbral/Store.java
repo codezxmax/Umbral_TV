@@ -1,0 +1,151 @@
+package com.codezxmax.umbral;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.provider.Settings;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+
+/** Datos guardados de Umbral: nombre, PIN (solo su hash) y si la sesión está bloqueada. */
+final class Store {
+
+    static final String DEFAULT_PIN = "1234";
+    private static final String DEFAULT_NAME = "Usuario";
+    private static final int MAX_FAILS = 5;
+    private static final long WAIT_MS = 30_000L;
+
+    // Intentos fallidos: viven en memoria y se reinician si el proceso se cierra.
+    private static int fails;
+    private static long waitUntil;
+
+    private Store() { }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences("umbral", Context.MODE_PRIVATE);
+    }
+
+    /** La primera vez crea el PIN inicial (1234). */
+    static synchronized void init(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.contains("hash")) return;
+        String salt = newSalt();
+        p.edit()
+                .putString("salt", salt)
+                .putString("hash", hash(salt, DEFAULT_PIN))
+                .putInt("len", DEFAULT_PIN.length())
+                .putBoolean("pinDefault", true)
+                .putString("name", DEFAULT_NAME)
+                .putBoolean("locked", true)
+                .apply();
+    }
+
+    static String name(Context c) {
+        return prefs(c).getString("name", DEFAULT_NAME);
+    }
+
+    static void setName(Context c, String name) {
+        if (name == null) return;
+        String n = name.trim();
+        if (n.isEmpty()) return;
+        if (n.length() > 24) n = n.substring(0, 24);
+        prefs(c).edit().putString("name", n).apply();
+    }
+
+    static int pinLength(Context c) {
+        return prefs(c).getInt("len", DEFAULT_PIN.length());
+    }
+
+    static boolean pinIsDefault(Context c) {
+        return prefs(c).getBoolean("pinDefault", true);
+    }
+
+    /** Cuántas veces ha arrancado el sistema: cambia cada vez que el TV se reinicia. */
+    private static int bootCount(Context c) {
+        return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+    }
+
+    /** Bloqueada si alguien la bloqueó, si se apagó la pantalla o si el TV se reinició. */
+    static boolean isLocked(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getBoolean("locked", true)) return true;
+        int boot = bootCount(c);
+        return boot != -1 && boot != p.getInt("boot", -2);
+    }
+
+    static void lock(Context c) {
+        prefs(c).edit().putBoolean("locked", true).apply();
+    }
+
+    /** @return 0 si el PIN es correcto, -1 si no, o los segundos que hay que esperar. */
+    static synchronized int tryPin(Context c, String pin) {
+        long now = SystemClock.elapsedRealtime();
+        if (waitUntil > now) return (int) ((waitUntil - now + 999) / 1000);
+        if (matches(c, pin)) {
+            fails = 0;
+            prefs(c).edit().putBoolean("locked", false).putInt("boot", bootCount(c)).apply();
+            return 0;
+        }
+        fails++;
+        if (fails >= MAX_FAILS) {
+            fails = 0;
+            waitUntil = now + WAIT_MS;
+            return (int) (WAIT_MS / 1000);
+        }
+        return -1;
+    }
+
+    static boolean checkPin(Context c, String pin) {
+        return matches(c, pin);
+    }
+
+    static synchronized boolean changePin(Context c, String current, String next) {
+        if (next == null || !next.matches("\\d{4,6}") || !matches(c, current)) return false;
+        String salt = newSalt();
+        prefs(c).edit()
+                .putString("salt", salt)
+                .putString("hash", hash(salt, next))
+                .putInt("len", next.length())
+                .putBoolean("pinDefault", false)
+                .apply();
+        return true;
+    }
+
+    private static boolean matches(Context c, String pin) {
+        if (pin == null) return false;
+        SharedPreferences p = prefs(c);
+        String salt = p.getString("salt", null);
+        String stored = p.getString("hash", null);
+        if (salt == null || stored == null) return false;
+        return MessageDigest.isEqual(
+                hash(salt, pin).getBytes(StandardCharsets.UTF_8),
+                stored.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String newSalt() {
+        byte[] b = new byte[16];
+        new SecureRandom().nextBytes(b);
+        return hex(b);
+    }
+
+    private static String hash(String salt, String pin) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return hex(md.digest((salt + ":" + pin).getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder s = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            s.append(Character.forDigit((b >> 4) & 0xF, 16));
+            s.append(Character.forDigit(b & 0xF, 16));
+        }
+        return s.toString();
+    }
+}
