@@ -184,11 +184,27 @@
 <div class="numeros" id="asistente" hidden>
   <div class="hoja" role="dialog" aria-modal="true" aria-labelledby="asistente-titulo">
     <h2 class="hoja-titulo" id="asistente-titulo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="11" rx="3.5"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="chispa" d="M20 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/></svg>Asistente de Google</h2>
-    <p class="ayuda">Escribe lo que quieres, o díctalo con el micrófono del teclado de este celular. La respuesta aparece en la tele.</p>
+    <div class="voz" id="asistente-voz" hidden>
+      <button class="hablar" id="asistente-hablar" type="button" aria-label="Hablar con el Asistente" aria-describedby="asistente-estado"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="11" rx="3.5"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+      <p class="hablar-estado" id="asistente-estado" aria-live="polite">Toca y habla, o mantén apretado</p>
+    </div>
+    <p class="ayuda" id="asistente-texto">Escribe lo que quieres, o díctalo con el micrófono del teclado de este celular. La respuesta aparece en la tele.</p>
     <form class="en-linea" id="f-asistente">
       <input id="asistente-q" type="text" enterkeyhint="send" maxlength="300" placeholder="Ej: películas de terror" autocomplete="off" aria-label="Qué le pides al Asistente">
       <button class="b primario">Preguntar</button>
     </form>
+    <button class="enlace-mini" id="asistente-como" type="button" hidden>¿Hablarle directo al celular, sin el teclado?</button>
+    <div class="ayuda-voz" id="asistente-ayuda" hidden>
+      <p>Chrome no deja usar el micrófono en páginas de tu red sin HTTPS, como esta. Se activa una sola vez:</p>
+      <ol>
+        <li>Copia esto, pégalo en la barra de direcciones de Chrome y ábrelo:
+          <span class="copiar"><input readonly id="asistente-flag" value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" aria-label="Dirección de la opción de Chrome"><button class="b" type="button" data-copiar="asistente-flag">Copiar</button></span></li>
+        <li>En <b>Insecure origins treated as secure</b> elige <b>Enabled</b> y pega en su casilla la dirección de tu tele:
+          <span class="copiar"><input readonly id="asistente-origen" aria-label="Dirección de la tele"><button class="b" type="button" data-copiar="asistente-origen">Copiar</button></span></li>
+        <li>Toca <b>Relaunch</b> y vuelve a abrir el control.</li>
+      </ol>
+      <p class="ayuda nota">Si la tele cambia de dirección, cambia también la de esa casilla. En iPhone no se puede: usa el micrófono del teclado.</p>
+    </div>
     <div class="fila dos">
       <button class="b" id="asistente-tele">Abrir en la tele</button>
       <button class="b" id="cerrar-asistente">Cerrar</button>

@@ -72,7 +72,11 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 
 ### 🎙️ Asistente de Google
 
-Toca **Asistente** en el control del celular y escribe lo que quieres, o díctalo con el micrófono del teclado del celular: «películas de terror», «¿qué tiempo hará mañana?». La tele se lo pregunta al Asistente de Google y muestra la respuesta. **Abrir en la tele** lo deja escuchando, para hablarle al micrófono del control de la tele. Funciona en teles que traen el Asistente de Google.
+Toca **Asistente** en el control del celular y pídele algo: «películas de terror», «¿qué tiempo hará mañana?». La tele se lo pregunta al Asistente de Google y muestra la respuesta. Funciona en teles que traen el Asistente de Google.
+
+- 🎤 **Hablándole al celular:** tocas el micrófono y hablas, o lo mantienes apretado mientras hablas. Chrome para Android no presta el micrófono a páginas de tu red sin HTTPS, como la del control, así que se activa una sola vez: la misma hoja del Asistente explica cómo (*¿Hablarle directo al celular?*).
+- ⌨️ **Escribiendo o dictando:** con el micrófono del teclado del celular. Funciona en cualquier celular, también en iPhone.
+- 📺 **Con el control de la tele:** **Abrir en la tele** lo deja escuchando, para hablarle al micrófono del control. El botón del Asistente del control físico sigue funcionando como siempre: Umbral TV solo toma los botones Inicio y Atrás.
 
 ### 🕹️ Control de apps
 
@@ -146,7 +150,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 - Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
 - El control por depuración solo manda teclas y texto a la tele, instala las versiones nuevas de Umbral TV (Android exige que vengan con la misma firma) y hace lo que le pidas en la configuración: cambiar la velocidad de las animaciones, conectar el Wi-Fi, prender o apagar el Wi-Fi y el Bluetooth, darle a Umbral TV los permisos que le faltan o reiniciar la tele. Su llave queda en la carpeta privada de la app.
-- Lo que le pides al Asistente lo procesa Google en la tele, igual que si se lo dijeras al control. Umbral TV no lo guarda.
+- Lo que le pides al Asistente lo procesa Google en la tele, igual que si se lo dijeras al control. Si le hablas al celular, la voz la transcribe el navegador del celular (Chrome usa el servicio de voz de Google). Umbral TV no lo guarda.
 - La contraseña del Wi-Fi va directo a Android: Umbral TV no la guarda y, si la escribes en el celular, no queda en las sugerencias del teclado.
 - Umbral TV pide la ubicación solo porque Android la exige para mostrar las redes Wi-Fi y los dispositivos Bluetooth cercanos. No la usa para nada más.
 - «Continuar viendo» solo guarda el título, la imagen y la app de lo último que se reprodujo. No lee ni guarda tus notificaciones.

@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.8.1
+
+- **Háblale al Asistente con el celular:** en la hoja del Asistente, toca el micrófono y habla, o mantenlo apretado mientras hablas. Funciona en los navegadores que prestan el micrófono a la página del control; en Chrome para Android se activa una sola vez y la hoja explica cómo. En los demás, se sigue dictando con el micrófono del teclado.
+
 ## 0.8.0
 
 - **Asistente de Google en el control del celular:** el botón **Asistente** abre una hoja donde escribes lo que quieres, o lo dictas con el micrófono del teclado del celular, y la tele se lo pregunta al Asistente. **Abrir en la tele** lo deja escuchando el micrófono del control de la tele.

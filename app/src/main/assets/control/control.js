@@ -253,6 +253,26 @@
   (() => {
     const capa = $('#asistente');
     const campo = $('#asistente-q');
+    const boton = $('#asistente-hablar');
+    const estado = $('#asistente-estado');
+    const ua = navigator.userAgent;
+    const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    // El navegador solo presta el micrófono a páginas seguras (HTTPS): esta es local, así que en Chrome
+    // hay que permitirlo una vez en chrome://flags. Si no, se dicta con el micrófono del teclado.
+    const puedeHablar = !!Reconocedor && window.isSecureContext;
+    const chromeAndroid = /Android/.test(ua) && /Chrome\/\d/.test(ua) && !/SamsungBrowser|EdgA|OPR|Firefox/.test(ua);
+    const ESTADO = 'Toca y habla, o mantén apretado';
+    let rec = null;
+    let escuchando = false;
+    let apretadoEn = 0;
+    let dicho = '';
+    let fallo = '';
+
+    $('#asistente-voz').hidden = !puedeHablar;
+    if (puedeHablar) $('#asistente-texto').textContent = 'La respuesta aparece en la tele. También puedes escribirlo:';
+    $('#asistente-como').hidden = puedeHablar || !chromeAndroid;
+    $('#asistente-origen').value = location.origin;
+
     const vv = window.visualViewport;
     // Con el teclado del celular abierto, la hoja queda justo encima de él (y no tapada).
     const alTeclado = () => {
@@ -265,32 +285,123 @@
       vv.addEventListener('resize', alTeclado);
       vv.addEventListener('scroll', alTeclado);
     }
-    const cerrar = () => {
+
+    function cerrar() {
+      callar(true);
       capa.hidden = true;
       campo.blur();
       capa.style.top = '';
       capa.style.height = '';
       capa.style.bottom = '';
-    };
+    }
+
+    function preguntar(q) {
+      const texto = q.trim();
+      if (!texto) return false;
+      vibrar();
+      if (!enviar({ t: 'asistente', q: texto })) return false;
+      campo.value = '';
+      cerrar();
+      aviso('Mira la tele: ahí aparece la respuesta del Asistente.');
+      return true;
+    }
+
+    function marcar(si) {
+      escuchando = si;
+      boton.classList.toggle('escuchando', si);
+      boton.setAttribute('aria-pressed', si ? 'true' : 'false');
+    }
+
+    function hablar() {
+      if (escuchando) return;
+      dicho = '';
+      fallo = '';
+      campo.value = '';
+      const r = new Reconocedor();
+      rec = r;
+      r.lang = 'es-CL';
+      r.interimResults = true;
+      r.continuous = false;
+      r.maxAlternatives = 1;
+      r.onresult = (e) => {
+        let parcial = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) dicho += e.results[i][0].transcript;
+          else parcial += e.results[i][0].transcript;
+        }
+        campo.value = `${dicho}${parcial}`.trim();
+      };
+      r.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          fallo = 'Chrome no tiene permiso para el micrófono: tócalo en la barra de direcciones › Permisos.';
+        } else if (e.error === 'no-speech') {
+          fallo = 'No te escuché. Toca y habla de nuevo.';
+        } else if (e.error === 'network') {
+          fallo = 'El celular necesita internet para entender la voz.';
+        } else if (e.error !== 'aborted') {
+          fallo = 'No se pudo escuchar. Intenta de nuevo.';
+        }
+      };
+      r.onend = () => {
+        if (rec !== r) return;   // se canceló (o ya empezó otra): no se pregunta nada
+        rec = null;
+        marcar(false);
+        if (preguntar(dicho || campo.value)) return;
+        estado.textContent = fallo || 'No te escuché. Toca y habla de nuevo.';
+      };
+      try {
+        r.start();
+        marcar(true);
+        vibrar();
+        estado.textContent = 'Escuchando… habla ahora';
+      } catch (err) {
+        rec = null;
+        estado.textContent = 'No se pudo usar el micrófono.';
+      }
+    }
+
+    /** Deja de escuchar: con lo dicho se pregunta; cancelando, se descarta. */
+    function callar(cancelar) {
+      if (!rec) return;
+      const r = rec;
+      if (cancelar) {
+        rec = null;
+        marcar(false);
+        try { r.abort(); } catch (err) { /* ya había terminado */ }
+      } else {
+        try { r.stop(); } catch (err) { /* ya había terminado */ }
+      }
+    }
+
+    // Tocar: escucha hasta que dejas de hablar. Mantener apretado: escucha mientras lo apretas.
+    boton.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (escuchando) { callar(false); return; }
+      apretadoEn = Date.now();
+      hablar();
+    });
+    ['pointerup', 'pointercancel'].forEach((ev) => boton.addEventListener(ev, () => {
+      if (escuchando && Date.now() - apretadoEn > 700) callar(false);
+    }));
+    boton.addEventListener('contextmenu', (e) => e.preventDefault());
+
     $('#ver-asistente').addEventListener('click', () => {
       vibrar();
       capa.hidden = false;
       campo.value = '';
-      campo.focus();   // abre el teclado del celular, con su micrófono para dictar
-      alTeclado();
+      estado.textContent = ESTADO;
+      // Sin micrófono en la página, se abre el teclado: así queda a mano su micrófono para dictar.
+      if (!puedeHablar) {
+        campo.focus();
+        alTeclado();
+      }
     });
     $('#cerrar-asistente').addEventListener('click', cerrar);
     capa.addEventListener('click', (e) => { if (e.target === capa) cerrar(); });
     $('#f-asistente').addEventListener('submit', (e) => {
       e.preventDefault();
-      const q = campo.value.trim();
-      if (!q) { campo.focus(); return; }
-      vibrar();
-      if (enviar({ t: 'asistente', q })) {
-        campo.value = '';
-        cerrar();
-        aviso('Mira la tele: ahí aparece la respuesta del Asistente.');
-      }
+      callar(true);
+      if (!preguntar(campo.value)) campo.focus();
     });
     $('#asistente-tele').addEventListener('click', () => {
       vibrar();
@@ -299,6 +410,23 @@
         aviso('El Asistente quedó escuchando en la tele: háblale al control de la tele.');
       }
     });
+    $('#asistente-como').addEventListener('click', () => {
+      const a = $('#asistente-ayuda');
+      a.hidden = !a.hidden;
+      if (!a.hidden) campo.blur();
+    });
+    $$('#asistente-ayuda [data-copiar]').forEach((b) => b.addEventListener('click', () => {
+      const c = document.getElementById(b.dataset.copiar);
+      c.focus();
+      c.select();
+      c.setSelectionRange(0, c.value.length);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      c.blur();
+      const sel = window.getSelection && window.getSelection();
+      if (sel) sel.removeAllRanges();
+      aviso(ok ? 'Copiado.' : 'Mantén apretado el texto para copiarlo.');
+    }));
   })();
 
   /* ---------- teclado: lo que se escribe aparece al tiro en la tele ---------- */
@@ -690,7 +818,7 @@
     };
     const est = {
       nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.0', conectados: 1,
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.1', conectados: 1,
     };
     est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {

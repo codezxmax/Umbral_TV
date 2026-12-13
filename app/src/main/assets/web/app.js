@@ -1002,7 +1002,7 @@
     const s = {
       name: 'Usuario', locked: !['menu', 'remoto', 'ajustes', 'panel'].some((k) => q.has(k)), pinLength: 4, pinDefault: true,
       service: !q.has('sin-servicio'), home: !q.has('sin-inicio'), afk: 5,
-      version: '0.8.0', update: q.has('actualizacion') ? { name: '0.8.1', notes: '' } : null,
+      version: '0.8.1', update: q.has('actualizacion') ? { name: '0.8.2', notes: '' } : null,
     };
     let pin = '1234';
     let token = 'k3J9xQ2mV8pL5tR1';
