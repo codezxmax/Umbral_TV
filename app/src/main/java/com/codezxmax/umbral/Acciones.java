@@ -89,6 +89,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private volatile String enPantalla = "";
     private volatile long ultimaActividad;
     private volatile boolean avisarConexion;   // anunciar "Listo" solo cuando la persona lo activó
+    private final java.util.concurrent.atomic.AtomicBoolean asistenteLibre = new java.util.concurrent.atomic.AtomicBoolean(true);
 
     Acciones(UmbralService servicio) {
         this.servicio = servicio;
@@ -322,7 +323,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 servicio.abrirAjustes(m.optString("pantalla", ""));
                 break;
             case "asistente":
-                asistente(s, m.optString("q", ""));
+                asistente(s, m.optString("q", ""), m.optString("id", ""));
                 break;
             default:
                 break;
@@ -498,25 +499,165 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     }
 
     /**
-     * Asistente de Google de la tele. Con texto (escrito o dictado en el celular) se lo pregunta, como hace
+     * Asistente de Google de la tele. Con texto (escrito o dicho en el celular) se lo pregunta, como hace
      * Android TV con "am start -a android.search.action.GLOBAL_SEARCH --es query"; sin texto lo abre
-     * escuchando, como el botón del micrófono del control.
+     * escuchando, como el botón del micrófono del control. Después mira qué quedó en pantalla y le cuenta
+     * al celular si resultó, con un diagnóstico si no.
      */
-    private void asistente(ServidorRemoto.Sesion s, String q) {
+    private void asistente(ServidorRemoto.Sesion s, String q, String id) {
         if (Store.isLocked(app)) {
-            aviso(s, "La tele está bloqueada: escribe el PIN para usar el Asistente.");
+            respuestaAsistente(s, id, false, "La tele está bloqueada: escribe el PIN para usar el Asistente.", "");
+            return;
+        }
+        if (!asistenteLibre.compareAndSet(true, false)) {
+            respuestaAsistente(s, id, false, "Espera un poco: la tele todavía está abriendo el Asistente.", "");
             return;
         }
         String texto = q == null ? "" : q.replaceAll("\\s+", " ").trim();
-        if (texto.length() > 300) texto = texto.substring(0, 300);
-        if (texto.isEmpty()) {
-            if (iniciar(new Intent(Intent.ACTION_ASSIST))) return;
-            if (iniciar(new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH))) return;
+        final String pregunta = texto.length() > 300 ? texto.substring(0, 300) : texto;
+        Thread t = new Thread(() -> {
+            try {
+                probarAsistente(s, id, pregunta);
+            } catch (RuntimeException e) {
+                respuestaAsistente(s, id, false, "No se pudo abrir el Asistente: " + e.getMessage(), "");
+            } finally {
+                asistenteLibre.set(true);
+            }
+        }, "umbral-asistente");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void probarAsistente(ServidorRemoto.Sesion s, String id, String q) {
+        boolean conTexto = !q.isEmpty();
+        StringBuilder intentos = new StringBuilder();
+        String antes = servicio.ventanaActual();
+        servicio.permitirAsistente();
+        MainActivity.ejecutar("umbral.actividad()");   // si Umbral está en modo AFK, que despierte
+
+        // 1. Directo desde Umbral TV
+        Intent directo = conTexto
+                ? new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).putExtra(SearchManager.QUERY, q)
+                : new Intent(Intent.ACTION_ASSIST);
+        String quien = resolver(directo);
+        String esperado = quien.contains("/") ? quien.substring(0, quien.indexOf('/')) : "";
+        intentos.append(conTexto ? "GLOBAL_SEARCH" : "ASSIST").append(" → ").append(quien);
+        if (iniciar(directo)) {
+            String quedo = esperarAsistente(antes, esperado);
+            intentos.append(" → ").append(quedo).append('\n');
+            if (resulto(quedo)) {
+                respuestaAsistente(s, id, true, conTexto ? "La tele le preguntó al Asistente: «" + q + "»"
+                        : "El Asistente quedó escuchando en la tele: háblale al control de la tele.", "");
+                return;
+            }
         } else {
-            if (iniciar(new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).putExtra(SearchManager.QUERY, texto))) return;
-            if (iniciar(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, texto))) return;
+            intentos.append(" → no se pudo abrir\n");
         }
-        aviso(s, "Esta tele no tiene el Asistente de Google.");
+
+        // 2. Como lo hace adb (si el control por depuración está activo): Android lo deja sí o sí
+        if (adb != null && adb.puedeInstalar()) {
+            servicio.permitirAsistente();
+            antes = servicio.ventanaActual();
+            String cmd = conTexto
+                    ? "am start -a android.search.action.GLOBAL_SEARCH --es query " + ControlAdb.comillas(q)
+                    : "input keyevent " + KeyEvent.KEYCODE_SEARCH;
+            try {
+                String r = adb.comando(cmd, 6000).trim();
+                intentos.append("adb: ").append(cmd.startsWith("am") ? "am start GLOBAL_SEARCH" : "tecla Buscar");
+                if (!r.isEmpty()) intentos.append(" (").append(r.replaceAll("\\s+", " ")).append(')');
+                String quedo = esperarAsistente(antes, esperado);
+                intentos.append(" → ").append(quedo).append('\n');
+                if (resulto(quedo)) {
+                    respuestaAsistente(s, id, true, conTexto ? "La tele le preguntó al Asistente: «" + q + "»"
+                            : "El Asistente quedó escuchando en la tele: háblale al control de la tele.", "");
+                    return;
+                }
+            } catch (Exception e) {
+                intentos.append("adb: ").append(e.getMessage()).append('\n');
+            }
+        } else {
+            intentos.append("adb: control por depuración apagado\n");
+        }
+
+        respuestaAsistente(s, id, false,
+                "La tele no mostró el Asistente. En «Ver detalles» está lo que pasó.",
+                diagnosticoAsistente(intentos.toString()));
+    }
+
+    /**
+     * Espera a que se vea el Asistente (otra ventana, o la de la app que lo atiende). Devuelve "paquete/clase"
+     * de lo que quedó, o por qué no resultó.
+     */
+    private String esperarAsistente(String antes, String esperado) {
+        long fin = SystemClock.uptimeMillis() + 3500;
+        String propio = app.getPackageName() + "/";
+        while (SystemClock.uptimeMillis() < fin) {
+            String ahora = servicio.ventanaActual();
+            boolean cambio = !ahora.equals(antes) || (!esperado.isEmpty() && ahora.startsWith(esperado + "/"));
+            if (cambio && !ahora.isEmpty() && !ahora.startsWith(propio)) {
+                SystemClock.sleep(1500);   // si Umbral lo tapa enseguida, no cuenta
+                String despues = servicio.ventanaActual();
+                return despues.startsWith(propio) ? "lo tapó Umbral (" + ahora + ")" : despues;
+            }
+            SystemClock.sleep(150);
+        }
+        return "no cambió (" + servicio.ventanaActual() + ")";
+    }
+
+    private boolean resulto(String quedo) {
+        return !quedo.startsWith("no cambió") && !quedo.startsWith("lo tapó") && quedo.contains("/");
+    }
+
+    /** Qué app abre ese pedido en esta tele, o "nadie". */
+    private String resolver(Intent i) {
+        try {
+            android.content.pm.ResolveInfo ri = app.getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri == null || ri.activityInfo == null) return "nadie";
+            return ri.activityInfo.packageName + "/" + ri.activityInfo.name;
+        } catch (RuntimeException e) {
+            return "?";
+        }
+    }
+
+    private String diagnosticoAsistente(String intentos) {
+        StringBuilder d = new StringBuilder();
+        d.append("Umbral TV ").append(Updater.currentName(app)).append(" · Android ").append(Build.VERSION.RELEASE)
+                .append(" (").append(Build.VERSION.SDK_INT).append(") · ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+        try {
+            SearchManager sm = (SearchManager) app.getSystemService(Context.SEARCH_SERVICE);
+            android.content.ComponentName g = sm != null ? sm.getGlobalSearchActivity() : null;
+            d.append("Búsqueda global: ").append(g != null ? g.flattenToShortString() : "ninguna").append('\n');
+        } catch (RuntimeException e) {
+            d.append("Búsqueda global: ?\n");
+        }
+        d.append("GLOBAL_SEARCH: ").append(resolver(new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH))).append('\n');
+        d.append("ASSIST: ").append(resolver(new Intent(Intent.ACTION_ASSIST))).append('\n');
+        d.append("VOICE_COMMAND: ").append(resolver(new Intent(Intent.ACTION_VOICE_COMMAND))).append('\n');
+        d.append("Asistente: ").append(ajusteSeguro("assistant")).append(" · voz: ").append(ajusteSeguro("voice_interaction_service")).append('\n');
+        d.append("Inicios de Google: ").append(servicio.iniciosDeGoogle()).append('\n');
+        d.append("Control por depuración: ").append(adb != null && adb.puedeInstalar() ? "activo" : "apagado").append('\n');
+        d.append("Intentos:\n").append(intentos);
+        d.append("Ventanas:\n");
+        for (String v : servicio.ultimasVentanas()) d.append("  ").append(v).append('\n');
+        return d.toString().trim();
+    }
+
+    private String ajusteSeguro(String nombre) {
+        try {
+            String v = android.provider.Settings.Secure.getString(app.getContentResolver(), nombre);
+            return v == null || v.isEmpty() ? "—" : v;
+        } catch (RuntimeException e) {
+            return "?";
+        }
+    }
+
+    private static void respuestaAsistente(ServidorRemoto.Sesion s, String id, boolean ok, String texto, String detalle) {
+        try {
+            s.enviar(new JSONObject().put("t", "asistente-resultado").put("id", id == null ? "" : id)
+                    .put("ok", ok).put("v", texto).put("detalle", detalle).toString());
+        } catch (JSONException ignorado) {
+            // no pasa con estos valores
+        }
     }
 
     private boolean iniciar(Intent i) {

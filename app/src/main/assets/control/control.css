@@ -297,6 +297,30 @@ h3 {
 .ayuda-voz input { flex: 1; min-width: 0; padding: 8px 10px; font-size: 13px; }
 .ayuda-voz .b { min-height: 0; padding: 0 12px; font-size: 13px; }
 .ayuda-voz .ayuda.nota { margin: 8px 0 0; }
+
+.asistente-resultado {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--vidrio);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.asistente-resultado.mal { background: rgba(255, 143, 143, .08); border-color: rgba(255, 143, 143, .35); }
+.asistente-resultado .enlace-mini { margin-top: 8px; }
+.asistente-resultado textarea {
+  width: 100%;
+  margin: 8px 0;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.asistente-resultado .b { width: 100%; min-height: 40px; font-size: 14px; }
+.hoja { max-height: 100%; overflow-y: auto; }
 .fila.volumen { grid-template-columns: 1fr 1fr 1fr; }
 
 /* ---------- cruz y touchpad ---------- */

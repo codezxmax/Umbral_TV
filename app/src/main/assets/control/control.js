@@ -124,6 +124,9 @@
       case 'aviso':
         aviso(m.v);
         break;
+      case 'asistente-resultado':
+        asistente.respuesta(m);
+        break;
       default:
         break;
     }
@@ -250,27 +253,32 @@
 
   /* ---------- Asistente de Google de la tele ---------- */
 
-  (() => {
+  const asistente = (() => {
     const capa = $('#asistente');
     const campo = $('#asistente-q');
     const boton = $('#asistente-hablar');
     const estado = $('#asistente-estado');
+    const ayuda = $('#asistente-ayuda');
+    const resultado = $('#asistente-resultado');
     const ua = navigator.userAgent;
     const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
     // El navegador solo presta el micrófono a páginas seguras (HTTPS): esta es local, así que en Chrome
     // hay que permitirlo una vez en chrome://flags. Si no, se dicta con el micrófono del teclado.
     const puedeHablar = !!Reconocedor && window.isSecureContext;
     const chromeAndroid = /Android/.test(ua) && /Chrome\/\d/.test(ua) && !/SamsungBrowser|EdgA|OPR|Firefox/.test(ua);
-    const ESTADO = 'Toca y habla, o mantén apretado';
+    const ESTADO = puedeHablar ? 'Toca y habla, o mantén apretado' : 'Toca para ver cómo hablarle al celular';
     let rec = null;
     let escuchando = false;
     let apretadoEn = 0;
     let dicho = '';
     let fallo = '';
+    let pendiente = '';
+    let espera = 0;
 
-    $('#asistente-voz').hidden = !puedeHablar;
-    if (puedeHablar) $('#asistente-texto').textContent = 'La respuesta aparece en la tele. También puedes escribirlo:';
-    $('#asistente-como').hidden = puedeHablar || !chromeAndroid;
+    $('#asistente-voz').hidden = !Reconocedor;
+    if (Reconocedor) $('#asistente-texto').textContent = 'La respuesta aparece en la tele. También puedes escribirlo o dictarlo con el teclado:';
+    $('#ayuda-chrome').hidden = !chromeAndroid;
+    $('#ayuda-otro').hidden = chromeAndroid;
     $('#asistente-origen').value = location.origin;
 
     const vv = window.visualViewport;
@@ -286,6 +294,15 @@
       vv.addEventListener('scroll', alTeclado);
     }
 
+    function mostrarResultado(texto, mal, detalle) {
+      resultado.hidden = !texto;
+      resultado.classList.toggle('mal', !!mal);
+      $('#asistente-resultado-texto').textContent = texto || '';
+      $('#asistente-ver-detalle').hidden = !detalle;
+      $('#asistente-detalle').hidden = true;
+      $('#asistente-detalle-texto').value = detalle || '';
+    }
+
     function cerrar() {
       callar(true);
       capa.hidden = true;
@@ -295,15 +312,38 @@
       capa.style.bottom = '';
     }
 
-    function preguntar(q) {
+    /** Le manda el pedido a la tele y espera a que cuente si el Asistente apareció. */
+    function pedir(q) {
       const texto = q.trim();
-      if (!texto) return false;
+      if (pendiente) return true;
+      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      if (!enviar({ t: 'asistente', q: texto, id })) return false;
       vibrar();
-      if (!enviar({ t: 'asistente', q: texto })) return false;
-      campo.value = '';
-      cerrar();
-      aviso('Mira la tele: ahí aparece la respuesta del Asistente.');
+      pendiente = id;
+      mostrarResultado(texto ? `Preguntándole al Asistente: «${texto}»…` : 'Abriendo el Asistente en la tele…');
+      clearTimeout(espera);
+      espera = setTimeout(() => {
+        if (pendiente !== id) return;
+        pendiente = '';
+        mostrarResultado('La tele no respondió. Revisa que esté prendida y con Umbral TV 0.8.2 o más nuevo.', true);
+      }, 15000);
       return true;
+    }
+
+    /** Lo que contestó la tele. */
+    function respuesta(m) {
+      if (!m.id || m.id !== pendiente) return;
+      pendiente = '';
+      clearTimeout(espera);
+      if (m.ok) {
+        campo.value = '';
+        mostrarResultado('');
+        cerrar();
+        aviso(m.v);
+      } else {
+        if (capa.hidden) capa.hidden = false;
+        mostrarResultado(m.v, true, m.detalle);
+      }
     }
 
     function marcar(si) {
@@ -346,7 +386,11 @@
         if (rec !== r) return;   // se canceló (o ya empezó otra): no se pregunta nada
         rec = null;
         marcar(false);
-        if (preguntar(dicho || campo.value)) return;
+        const q = (dicho || campo.value).trim();
+        if (q && pedir(q)) {
+          estado.textContent = ESTADO;
+          return;
+        }
         estado.textContent = fallo || 'No te escuché. Toca y habla de nuevo.';
       };
       try {
@@ -376,6 +420,11 @@
     // Tocar: escucha hasta que dejas de hablar. Mantener apretado: escucha mientras lo apretas.
     boton.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (!puedeHablar) {
+        ayuda.hidden = !ayuda.hidden;
+        estado.textContent = ayuda.hidden ? ESTADO : 'Mientras tanto, escribe o dicta con el teclado';
+        return;
+      }
       if (escuchando) { callar(false); return; }
       apretadoEn = Date.now();
       hablar();
@@ -388,10 +437,14 @@
     $('#ver-asistente').addEventListener('click', () => {
       vibrar();
       capa.hidden = false;
-      campo.value = '';
+      if (!pendiente) {
+        campo.value = '';
+        mostrarResultado('');
+      }
       estado.textContent = ESTADO;
-      // Sin micrófono en la página, se abre el teclado: así queda a mano su micrófono para dictar.
-      if (!puedeHablar) {
+      ayuda.hidden = true;
+      // Sin micrófono en esta página, se abre el teclado: así queda a mano su micrófono para dictar.
+      if (!Reconocedor) {
         campo.focus();
         alTeclado();
       }
@@ -401,21 +454,19 @@
     $('#f-asistente').addEventListener('submit', (e) => {
       e.preventDefault();
       callar(true);
-      if (!preguntar(campo.value)) campo.focus();
+      if (!campo.value.trim() || !pedir(campo.value)) campo.focus();
+      else campo.blur();
     });
     $('#asistente-tele').addEventListener('click', () => {
-      vibrar();
-      if (enviar({ t: 'asistente', q: '' })) {
-        cerrar();
-        aviso('El Asistente quedó escuchando en la tele: háblale al control de la tele.');
-      }
+      callar(true);
+      pedir('');
     });
-    $('#asistente-como').addEventListener('click', () => {
-      const a = $('#asistente-ayuda');
-      a.hidden = !a.hidden;
-      if (!a.hidden) campo.blur();
+    $('#asistente-ver-detalle').addEventListener('click', () => {
+      const d = $('#asistente-detalle');
+      d.hidden = !d.hidden;
+      $('#asistente-ver-detalle').textContent = d.hidden ? 'Ver detalles' : 'Ocultar detalles';
     });
-    $$('#asistente-ayuda [data-copiar]').forEach((b) => b.addEventListener('click', () => {
+    $$('#asistente [data-copiar]').forEach((b) => b.addEventListener('click', () => {
       const c = document.getElementById(b.dataset.copiar);
       c.focus();
       c.select();
@@ -427,6 +478,8 @@
       if (sel) sel.removeAllRanges();
       aviso(ok ? 'Copiado.' : 'Mantén apretado el texto para copiarlo.');
     }));
+
+    return { respuesta };
   })();
 
   /* ---------- teclado: lo que se escribe aparece al tiro en la tele ---------- */
@@ -806,6 +859,18 @@
           setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'conectado', adbRapido: true, manejaApps: true }), 1500);
         }
         if (m.t === 'adb-desactivar') this.emitir({ t: 'estado', ...est, adb: 'apagado' });
+        if (m.t === 'asistente') {
+          const falla = q.has('asistente-falla') || /falla/i.test(m.q);
+          setTimeout(() => this.emitir(falla ? {
+            t: 'asistente-resultado', id: m.id, ok: false,
+            v: 'La tele no mostró el Asistente. En «Ver detalles» está lo que pasó.',
+            detalle: 'Umbral TV 0.8.2 · Android 11 (30) · Caixun C55\nBúsqueda global: com.google.android.katniss/.search.SearchActivity\n'
+              + 'GLOBAL_SEARCH: com.google.android.katniss/.search.SearchActivity\nIntentos:\nGLOBAL_SEARCH → … → no cambió (com.codezxmax.umbral/.MainActivity)',
+          } : {
+            t: 'asistente-resultado', id: m.id, ok: true,
+            v: m.q ? `La tele le preguntó al Asistente: «${m.q}»` : 'El Asistente quedó escuchando en la tele: háblale al control de la tele.',
+          }), 600);
+        }
         if (m.t === 'codigo') setTimeout(() => this.emitir({ t: 'aviso', v: '¡Listo! El control avanzado quedó vinculado.' }), 300);
         if (m.t === 'ciudad-buscar') {
           setTimeout(() => this.emitir({ t: 'ciudades', lista: [
@@ -818,7 +883,7 @@
     };
     const est = {
       nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.1', conectados: 1,
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.2', conectados: 1,
     };
     est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {

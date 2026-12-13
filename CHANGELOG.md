@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.8.2
+
+- **Asistente más confiable:** Umbral TV ya no tapa la búsqueda que muestra el Asistente (en algunas teles la muestra el inicio de Android TV) y, con el control por depuración activo, si el Asistente no aparece lo vuelve a pedir como lo hace adb.
+- La tele confirma en el celular si el Asistente apareció. Si no, la hoja del Asistente dice qué pasó y trae los detalles para copiarlos.
+- El micrófono de la hoja del Asistente siempre se ve: si el navegador todavía no lo presta, al tocarlo aparecen los pasos para activarlo.
+
 ## 0.8.1
 
 - **Háblale al Asistente con el celular:** en la hoja del Asistente, toca el micrófono y habla, o mantenlo apretado mientras hablas. Funciona en los navegadores que prestan el micrófono a la página del control; en Chrome para Android se activa una sola vez y la hoja explica cómo. En los demás, se sigue dictando con el micrófono del teclado.

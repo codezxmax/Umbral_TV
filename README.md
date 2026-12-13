@@ -72,9 +72,9 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 
 ### 🎙️ Asistente de Google
 
-Toca **Asistente** en el control del celular y pídele algo: «películas de terror», «¿qué tiempo hará mañana?». La tele se lo pregunta al Asistente de Google y muestra la respuesta. Funciona en teles que traen el Asistente de Google.
+Toca **Asistente** en el control del celular y pídele algo: «películas de terror», «¿qué tiempo hará mañana?». La tele se lo pregunta al Asistente de Google y muestra la respuesta. Funciona en teles que traen el Asistente de Google. La tele confirma en el celular si el Asistente apareció; si no, la hoja muestra qué pasó, con detalles para copiar.
 
-- 🎤 **Hablándole al celular:** tocas el micrófono y hablas, o lo mantienes apretado mientras hablas. Chrome para Android no presta el micrófono a páginas de tu red sin HTTPS, como la del control, así que se activa una sola vez: la misma hoja del Asistente explica cómo (*¿Hablarle directo al celular?*).
+- 🎤 **Hablándole al celular:** tocas el micrófono y hablas, o lo mantienes apretado mientras hablas. Chrome para Android no presta el micrófono a páginas de tu red sin HTTPS, como la del control, así que se activa una sola vez: si todavía no está activado, al tocar el micrófono aparecen los pasos.
 - ⌨️ **Escribiendo o dictando:** con el micrófono del teclado del celular. Funciona en cualquier celular, también en iPhone.
 - 📺 **Con el control de la tele:** **Abrir en la tele** lo deja escuchando, para hablarle al micrófono del control. El botón del Asistente del control físico sigue funcionando como siempre: Umbral TV solo toma los botones Inicio y Atrás.
 

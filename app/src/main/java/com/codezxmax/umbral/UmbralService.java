@@ -18,8 +18,13 @@ import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -70,6 +75,16 @@ public class UmbralService extends AccessibilityService {
     private boolean registered;
     private Acciones acciones;
     private volatile boolean pantallaEncendida = true;
+    /** Umbral le pidió algo al Asistente: hasta entonces no tapa lo que muestre para eso (uptime ms). */
+    private volatile long asistenteHasta;
+    /** Primeros segundos después de pedírselo: se espera a ver qué queda antes de volver a Umbral. */
+    private volatile long asistenteEspera;
+    /** Ventana que se ve ahora, "paquete/clase". */
+    private volatile String ventana = "";
+    /** Últimos cambios de ventana (para el diagnóstico del Asistente). */
+    private final ArrayDeque<String> ventanas = new ArrayDeque<>();
+    private static final long ASISTENTE_MS = 90_000;
+    private static final long ASISTENTE_ESPERA_MS = 8_000;
 
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override
@@ -120,6 +135,21 @@ public class UmbralService extends AccessibilityService {
         }
     };
 
+    /** Pasada la espera del Asistente: si lo que quedó es el inicio de Android TV (y no una búsqueda), vuelve Umbral. */
+    private final Runnable trasAsistente = () -> {
+        String v = ventana;
+        int barra = v.indexOf('/');
+        String pkg = barra > 0 ? v.substring(0, barra) : v;
+        String cls = barra > 0 ? v.substring(barra + 1) : "";
+        boolean inicio = STOCK_LAUNCHERS.contains(pkg) || otherHomes.contains(v);
+        if (inicio && !esBusqueda(cls)) {
+            show(currentExtra(), false);
+            retries = 0;
+            handler.removeCallbacks(check);
+            handler.postDelayed(check, CHECK_MS);
+        }
+    };
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
@@ -151,7 +181,11 @@ public class UmbralService extends AccessibilityService {
         CharSequence p = e.getPackageName();
         if (p == null) return;
         String pkg = p.toString();
+        CharSequence cls = e.getClassName();
+        String clase = cls != null ? cls.toString() : "";
+        anotar(pkg, clase);
         if (isOverlay(pkg)) return;   // teclados y avisos del sistema no cambian nada
+        ventana = pkg + "/" + clase;
         String prev = previous;
         previous = pkg;
         if (acciones != null) {
@@ -168,13 +202,19 @@ public class UmbralService extends AccessibilityService {
             return;
         }
 
-        CharSequence cls = e.getClassName();
-        String clase = cls != null ? cls.toString() : "";
         onStockHome = STOCK_LAUNCHERS.contains(pkg) || otherHomes.contains(pkg + "/" + clase);
         if (onStockHome) {
-            // Una búsqueda por voz que el inicio de Android TV muestre después del Asistente se deja.
-            if (ASSISTANT.equals(prev) && clase.toLowerCase(Locale.ROOT).contains("search")) {
+            // Una búsqueda por voz que el inicio de Android TV muestre después del Asistente se deja,
+            // y también lo que muestre justo después de que Umbral le pidió algo al Asistente.
+            long ahora = SystemClock.uptimeMillis();
+            if ((ASSISTANT.equals(prev) && clase.toLowerCase(Locale.ROOT).contains("search"))
+                    || (ahora < asistenteHasta && esBusqueda(clase))) {
                 onStockHome = false;
+                return;
+            }
+            if (ahora < asistenteEspera) {
+                handler.removeCallbacks(trasAsistente);
+                handler.postDelayed(trasAsistente, asistenteEspera - ahora + 300);
                 return;
             }
             // Cada vez que aparezca el inicio de Android TV se vuelve a Umbral, y se revisa
@@ -219,6 +259,7 @@ public class UmbralService extends AccessibilityService {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(check);
+        handler.removeCallbacks(trasAsistente);
         handler.removeCallbacks(revisar);
         if (acciones != null) {
             acciones.detener();
@@ -299,6 +340,57 @@ public class UmbralService extends AccessibilityService {
         } catch (RuntimeException ignored) {
             // si no se pudo abrir, lo reintenta la revisión
         }
+    }
+
+    private static boolean esBusqueda(String clase) {
+        String c = clase.toLowerCase(Locale.ROOT);
+        return c.contains("search") || c.contains("assist") || c.contains("voice") || c.contains("result")
+                || c.contains("katniss");
+    }
+
+    private void anotar(String pkg, String clase) {
+        String linea = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(new Date()) + " " + pkg + "/" + clase;
+        synchronized (ventanas) {
+            ventanas.addLast(linea);
+            while (ventanas.size() > 14) ventanas.removeFirst();
+        }
+    }
+
+    /* ---------- Asistente de Google (lo pide el celular) ---------- */
+
+    /** Umbral va a pedirle algo al Asistente: por un rato no se tapa con Umbral lo que la tele muestre para eso. */
+    void permitirAsistente() {
+        long ahora = SystemClock.uptimeMillis();
+        asistenteHasta = ahora + ASISTENTE_MS;
+        asistenteEspera = ahora + ASISTENTE_ESPERA_MS;
+    }
+
+    /** "paquete/clase" de lo que se ve ahora en la tele. */
+    String ventanaActual() {
+        return ventana;
+    }
+
+    /** Últimos cambios de ventana, con la hora. */
+    List<String> ultimasVentanas() {
+        synchronized (ventanas) {
+            return new ArrayList<>(ventanas);
+        }
+    }
+
+    /** Inicios de Google instalados y si están activos (para el diagnóstico). */
+    String iniciosDeGoogle() {
+        PackageManager pm = getPackageManager();
+        StringBuilder b = new StringBuilder();
+        for (String pkg : STOCK_LAUNCHERS) {
+            try {
+                boolean activo = pm.getApplicationInfo(pkg, 0).enabled;
+                if (b.length() > 0) b.append(", ");
+                b.append(pkg).append(activo ? " (activo)" : " (desactivado)");
+            } catch (PackageManager.NameNotFoundException ignorado) {
+                // no está
+            }
+        }
+        return b.length() == 0 ? "ninguno" : b.toString();
     }
 
     private boolean isOverlay(String pkg) {

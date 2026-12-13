@@ -188,22 +188,32 @@
       <button class="hablar" id="asistente-hablar" type="button" aria-label="Hablar con el Asistente" aria-describedby="asistente-estado"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="11" rx="3.5"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
       <p class="hablar-estado" id="asistente-estado" aria-live="polite">Toca y habla, o mantén apretado</p>
     </div>
+    <div class="ayuda-voz" id="asistente-ayuda" hidden>
+      <div id="ayuda-chrome" hidden>
+        <p>Chrome no deja usar el micrófono en páginas de tu red sin HTTPS, como esta. Se activa una sola vez:</p>
+        <ol>
+          <li>Copia esto, pégalo en la barra de direcciones de Chrome y ábrelo:
+            <span class="copiar"><input readonly id="asistente-flag" value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" aria-label="Dirección de la opción de Chrome"><button class="b" type="button" data-copiar="asistente-flag">Copiar</button></span></li>
+          <li>En <b>Insecure origins treated as secure</b> elige <b>Enabled</b> y pega en su casilla la dirección de tu tele:
+            <span class="copiar"><input readonly id="asistente-origen" aria-label="Dirección de la tele"><button class="b" type="button" data-copiar="asistente-origen">Copiar</button></span></li>
+          <li>Toca <b>Relaunch</b> y vuelve a abrir el control.</li>
+        </ol>
+        <p class="ayuda nota">Si la tele cambia de dirección, cambia también la de esa casilla.</p>
+      </div>
+      <p id="ayuda-otro" hidden>Este navegador no deja usar el micrófono en páginas de tu red sin HTTPS, como esta. En Android, abre el control en <b>Chrome</b> para activarlo. En iPhone no se puede: toca el campo de abajo y usa el micrófono del teclado.</p>
+    </div>
     <p class="ayuda" id="asistente-texto">Escribe lo que quieres, o díctalo con el micrófono del teclado de este celular. La respuesta aparece en la tele.</p>
     <form class="en-linea" id="f-asistente">
       <input id="asistente-q" type="text" enterkeyhint="send" maxlength="300" placeholder="Ej: películas de terror" autocomplete="off" aria-label="Qué le pides al Asistente">
       <button class="b primario">Preguntar</button>
     </form>
-    <button class="enlace-mini" id="asistente-como" type="button" hidden>¿Hablarle directo al celular, sin el teclado?</button>
-    <div class="ayuda-voz" id="asistente-ayuda" hidden>
-      <p>Chrome no deja usar el micrófono en páginas de tu red sin HTTPS, como esta. Se activa una sola vez:</p>
-      <ol>
-        <li>Copia esto, pégalo en la barra de direcciones de Chrome y ábrelo:
-          <span class="copiar"><input readonly id="asistente-flag" value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" aria-label="Dirección de la opción de Chrome"><button class="b" type="button" data-copiar="asistente-flag">Copiar</button></span></li>
-        <li>En <b>Insecure origins treated as secure</b> elige <b>Enabled</b> y pega en su casilla la dirección de tu tele:
-          <span class="copiar"><input readonly id="asistente-origen" aria-label="Dirección de la tele"><button class="b" type="button" data-copiar="asistente-origen">Copiar</button></span></li>
-        <li>Toca <b>Relaunch</b> y vuelve a abrir el control.</li>
-      </ol>
-      <p class="ayuda nota">Si la tele cambia de dirección, cambia también la de esa casilla. En iPhone no se puede: usa el micrófono del teclado.</p>
+    <div class="asistente-resultado" id="asistente-resultado" role="status" hidden>
+      <p id="asistente-resultado-texto"></p>
+      <button class="enlace-mini" id="asistente-ver-detalle" type="button" hidden>Ver detalles</button>
+      <div id="asistente-detalle" hidden>
+        <textarea readonly id="asistente-detalle-texto" rows="8" aria-label="Detalles de lo que pasó en la tele"></textarea>
+        <button class="b" type="button" data-copiar="asistente-detalle-texto">Copiar detalles</button>
+      </div>
     </div>
     <div class="fila dos">
       <button class="b" id="asistente-tele">Abrir en la tele</button>
