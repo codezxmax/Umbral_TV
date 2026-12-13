@@ -39,6 +39,8 @@
   let abrio = false;
   let fallasSeguidas = 0;
   let estado = {};
+  /** Algo que avisó la tele en su estado (dentro del Asistente, "estado" es otra cosa). */
+  const teleTiene = (campo) => !!estado[campo];
   let ajustes = {};
   let apps = [];
   let perfiles = [];
@@ -216,6 +218,15 @@
       case 'asistente-diagnostico':
         asistente.diagnostico(m);
         break;
+      case 'voz-lista':
+        asistente.vozLista(m);
+        break;
+      case 'voz-error':
+        asistente.vozError(m);
+        break;
+      case 'voz-fin':
+        asistente.vozFin(m);
+        break;
       default:
         break;
     }
@@ -356,7 +367,12 @@
     // hay que permitirlo una vez en chrome://flags. Si no, se dicta con el micrófono del teclado.
     const puedeHablar = !!Reconocedor && window.isSecureContext;
     const chromeAndroid = /Android/.test(ua) && /Chrome\/\d/.test(ua) && !/SamsungBrowser|EdgA|OPR|Firefox/.test(ua);
-    const ESTADO = puedeHablar ? 'Toca y habla, o mantén apretado' : 'Toca para ver cómo hablarle al celular';
+    // Con el control de Google vinculado, la voz del celular va directo al Asistente de la tele (como la app Google TV).
+    const puedeGrabar = window.isSecureContext && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+      && !!(window.AudioContext || window.webkitAudioContext);
+    const directa = () => puedeGrabar && teleTiene('voz');
+    const estadoInicial = () => (directa() ? 'Toca y habla: te escucha la tele'
+      : puedeHablar ? 'Toca y habla, o mantén apretado' : 'Toca para ver cómo hablarle al celular');
     let rec = null;
     let escuchando = false;
     let apretadoEn = 0;
@@ -368,7 +384,7 @@
     // La tele puede tardar: prueba de varias formas antes de contestar (y avisa cómo va).
     const ESPERA_MS = 45000;
 
-    $('#asistente-voz').hidden = !Reconocedor;
+    $('#asistente-voz').hidden = !Reconocedor && !puedeGrabar;
     if (Reconocedor) $('#asistente-texto').textContent = 'La respuesta aparece en la tele. También puedes escribirlo o dictarlo con el teclado:';
     $('#ayuda-chrome').hidden = !chromeAndroid;
     $('#ayuda-otro').hidden = chromeAndroid;
@@ -401,6 +417,7 @@
 
     function cerrar() {
       callar(true);
+      if (vivo.activa()) vivo.parar('cerrar');
       capa.hidden = true;
       campo.blur();
       capa.style.top = '';
@@ -476,6 +493,247 @@
       boton.setAttribute('aria-pressed', si ? 'true' : 'false');
     }
 
+    /* ---------- voz en vivo: el micrófono del celular le habla al Asistente de la tele ---------- */
+
+    const vivo = (() => {
+      const BLOQUE = 2048;           // 256 ms a 8 kHz por mensaje
+      const MAX_MS = 12000;
+      const SIN_VOZ_MS = 7000;
+      const SILENCIO_MS = 1400;
+      let id = '';
+      let lista = false;
+      let cola = [];
+      let ctx = null;
+      let stream = null;
+      let fuente = null;
+      let nodo = null;
+      let juntas = new Int16Array(0);
+      let empezo = 0;
+      let hablo = false;
+      let calladoDesde = 0;
+      let reloj = 0;
+      let porCerrar = false;   // ya terminó de grabar, pero la tele todavía no abría el Asistente
+
+      /** Remuestrea a 8 kHz con un filtro pasa bajos (sinc con ventana), guardando lo que queda entre trozos. */
+      function remuestreador(de) {
+        const paso = de / 8000;
+        const corte = 3600 / de;
+        const N = 40;
+        const taps = new Float32Array(2 * N + 1);
+        let suma = 0;
+        for (let k = -N; k <= N; k++) {
+          const s = k === 0 ? 2 * corte : Math.sin(2 * Math.PI * corte * k) / (Math.PI * k);
+          const w = 0.5 + 0.5 * Math.cos(Math.PI * k / (N + 1));
+          taps[k + N] = s * w;
+          suma += s * w;
+        }
+        for (let i = 0; i < taps.length; i++) taps[i] /= suma;
+        let hist = new Float32Array(0);
+        let t = N;
+        const filtrar = (buf, i) => {
+          let s = 0;
+          for (let k = 0; k < taps.length; k++) s += taps[k] * buf[i - N + k];
+          return s;
+        };
+        return (entrada) => {
+          const buf = new Float32Array(hist.length + entrada.length);
+          buf.set(hist);
+          buf.set(entrada, hist.length);
+          const salida = [];
+          while (t + N + 1 < buf.length) {
+            const i0 = Math.floor(t);
+            const fr = t - i0;
+            salida.push(filtrar(buf, i0) * (1 - fr) + filtrar(buf, i0 + 1) * fr);
+            t += paso;
+          }
+          const desde = Math.max(0, Math.floor(t) - N - 1);
+          hist = buf.slice(desde);
+          t -= desde;
+          return salida;
+        };
+      }
+
+      function base64(int16) {
+        const bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength);
+        let s = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        return btoa(s);
+      }
+
+      function mandar(int16) {
+        const m = { t: 'voz-audio', id, a: base64(int16) };
+        if (lista) enviar(m);
+        else cola.push(m);
+      }
+
+      function alAudio(muestras) {
+        if (!id) return;
+        let energia = 0;
+        const nuevas = new Int16Array(muestras.length);
+        for (let i = 0; i < muestras.length; i++) {
+          const v = Math.max(-1, Math.min(1, muestras[i]));
+          nuevas[i] = Math.round(v * 32767);
+          energia += v * v;
+        }
+        const rms = muestras.length ? Math.sqrt(energia / muestras.length) : 0;
+        const todas = new Int16Array(juntas.length + nuevas.length);
+        todas.set(juntas);
+        todas.set(nuevas, juntas.length);
+        let i = 0;
+        for (; i + BLOQUE <= todas.length; i += BLOQUE) mandar(todas.slice(i, i + BLOQUE));
+        juntas = todas.slice(i);
+        // Se deja de grabar cuando terminas de hablar (o si no dices nada).
+        const ahora = Date.now();
+        if (rms > 0.03) {
+          hablo = true;
+          calladoDesde = 0;
+        } else if (hablo && rms < 0.015) {
+          if (!calladoDesde) calladoDesde = ahora;
+          else if (ahora - calladoDesde > SILENCIO_MS) parar('listo');
+        }
+        if (!hablo && ahora - empezo > SIN_VOZ_MS) parar('sin-voz');
+      }
+
+      function soltarMicrofono() {
+        try { if (nodo) nodo.disconnect(); } catch (e) { /* ya estaba */ }
+        try { if (fuente) fuente.disconnect(); } catch (e) { /* ya estaba */ }
+        try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ya estaba */ }
+        try { if (ctx) ctx.close(); } catch (e) { /* ya estaba */ }
+        nodo = null;
+        fuente = null;
+        stream = null;
+        ctx = null;
+      }
+
+      function empezar() {
+        if (id && porCerrar) olvidar();
+        if (id) return;
+        id = `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+        const mio = id;
+        lista = false;
+        cola = [];
+        juntas = new Int16Array(0);
+        hablo = false;
+        calladoDesde = 0;
+        empezo = Date.now();
+        mostrarResultado('');
+        if (!enviar({ t: 'voz-inicio', id })) {
+          id = '';
+          return;
+        }
+        marcar(true);
+        vibrar();
+        estado.textContent = 'Abriendo el Asistente en la tele…';
+        // El audio se prepara dentro del toque (si no, el navegador lo deja en pausa).
+        const AC = window.AudioContext || window.webkitAudioContext;
+        ctx = new AC();
+        if (ctx.state === 'suspended') ctx.resume().catch(() => { /* se reintenta al conectar */ });
+        clearTimeout(reloj);
+        reloj = setTimeout(() => parar('tiempo'), MAX_MS);
+        navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+          .then((s) => {
+            if (id !== mio || !ctx) {
+              s.getTracks().forEach((t) => t.stop());
+              return;
+            }
+            stream = s;
+            fuente = ctx.createMediaStreamSource(s);
+            nodo = ctx.createScriptProcessor(4096, 1, 1);
+            const remuestrear = remuestreador(ctx.sampleRate);
+            nodo.onaudioprocess = (ev) => alAudio(remuestrear(ev.inputBuffer.getChannelData(0)));
+            fuente.connect(nodo);
+            nodo.connect(ctx.destination);   // sin esto Chrome no entrega el audio (la salida queda en silencio)
+            if (ctx.state === 'suspended') ctx.resume().catch(() => { /* nada */ });
+          })
+          .catch(() => {
+            if (id !== mio) return;
+            parar('permiso');
+          });
+      }
+
+      function olvidar() {
+        porCerrar = false;
+        id = '';
+        cola = [];
+        lista = false;
+      }
+
+      function parar(motivo) {
+        if (!id || porCerrar) return;
+        const mio = id;
+        clearTimeout(reloj);
+        soltarMicrofono();
+        if (juntas.length && motivo !== 'permiso') mandar(juntas);
+        juntas = new Int16Array(0);
+        if (!lista && hablo && cola.length && ['listo', 'tiempo', 'cerrar'].includes(motivo)) {
+          // La tele todavía no abre el Asistente: lo grabado se manda apenas lo abra (o se descarta si no abre).
+          porCerrar = true;
+          setTimeout(() => {
+            if (!porCerrar || id !== mio) return;
+            enviar({ t: 'voz-fin', id: mio });
+            olvidar();
+          }, 6000);
+        } else {
+          if (motivo !== 'error') enviar({ t: 'voz-fin', id: mio });
+          olvidar();
+        }
+        marcar(false);
+        if (motivo === 'permiso') {
+          estado.textContent = 'Chrome no tiene permiso para el micrófono: tócalo en la barra de direcciones › Permisos.';
+        } else if (motivo === 'sin-voz') {
+          estado.textContent = 'No te escuché. Toca y habla de nuevo.';
+        } else if (motivo === 'error') {
+          estado.textContent = estadoInicial();
+        } else {
+          estado.textContent = estadoInicial();
+          if (hablo || motivo === 'tele') {
+            campo.value = '';
+            cerrar();
+            aviso('Listo: la respuesta aparece en la tele.');
+          }
+        }
+      }
+
+      /** La tele abrió el Asistente: lo grabado mientras tanto se manda de una. */
+      function abierta(m) {
+        if (!id || m.id !== id) return;
+        lista = true;
+        cola.forEach((x) => enviar(x));
+        cola = [];
+        if (porCerrar) {
+          enviar({ t: 'voz-fin', id });
+          olvidar();
+          return;
+        }
+        estado.textContent = 'Te escucha la tele: habla ahora';
+      }
+
+      function error(m) {
+        if (!id || m.id !== id) return;
+        if (porCerrar) {
+          olvidar();
+        } else {
+          lista = false;
+          parar('error');
+        }
+        if (capa.hidden) capa.hidden = false;
+        mostrarResultado(m.v, true, '', m.accion);
+      }
+
+      /** La tele cerró la sesión (el Asistente dejó de escuchar, o pasó mucho rato). */
+      function terminada(m) {
+        if (!id || m.id !== id) return;
+        if (porCerrar) {
+          olvidar();
+          return;
+        }
+        lista = false;
+        parar('tele');
+      }
+
+      return { empezar, parar, abierta, error, terminada, activa: () => !!id && !porCerrar };
+    })();
+
     function hablar() {
       if (escuchando) return;
       dicho = '';
@@ -512,7 +770,7 @@
         marcar(false);
         const q = (dicho || campo.value).trim();
         if (q && pedir(q)) {
-          estado.textContent = ESTADO;
+          estado.textContent = estadoInicial();
           return;
         }
         estado.textContent = fallo || 'No te escuché. Toca y habla de nuevo.';
@@ -544,6 +802,12 @@
     // Tocar: escucha hasta que dejas de hablar. Mantener apretado: escucha mientras lo apretas.
     boton.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (vivo.activa()) { vivo.parar('listo'); return; }
+      if (directa()) {
+        apretadoEn = Date.now();
+        vivo.empezar();
+        return;
+      }
       if (!puedeHablar) {
         ayuda.hidden = !ayuda.hidden;
         estado.textContent = ayuda.hidden ? ESTADO : 'Mientras tanto, escribe o dicta con el teclado';
@@ -555,6 +819,7 @@
     });
     ['pointerup', 'pointercancel'].forEach((ev) => boton.addEventListener(ev, () => {
       if (escuchando && Date.now() - apretadoEn > 700) callar(false);
+      if (vivo.activa() && Date.now() - apretadoEn > 700) vivo.parar('listo');   // lo mantuvo apretado y soltó
     }));
     boton.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -565,7 +830,7 @@
         campo.value = '';
         mostrarResultado('');
       }
-      estado.textContent = ESTADO;
+      estado.textContent = estadoInicial();
       ayuda.hidden = true;
       // Sin micrófono en esta página, se abre el teclado: así queda a mano su micrófono para dictar.
       if (!Reconocedor) {
@@ -615,7 +880,7 @@
       aviso(ok ? 'Copiado.' : 'Mantén apretado el texto para copiarlo.');
     }));
 
-    return { respuesta, progreso, diagnostico };
+    return { respuesta, progreso, diagnostico, vozLista: vivo.abierta, vozError: vivo.error, vozFin: vivo.terminada };
   })();
 
   /* ---------- teclado: lo que se escribe aparece al tiro en la tele ---------- */
@@ -995,6 +1260,14 @@
           setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'conectado', adbRapido: true, manejaApps: true }), 1500);
         }
         if (m.t === 'adb-desactivar') this.emitir({ t: 'estado', ...est, adb: 'apagado' });
+        if (m.t === 'voz-inicio') {
+          window.__vozDemo = { inicio: m.id, audio: [], fin: null };
+          setTimeout(() => this.emitir(q.has('voz-vincular')
+            ? { t: 'voz-error', id: m.id, accion: 'vincular', v: 'Para que el Asistente de la tele te escuche por el celular, vincula una vez el control de Google.' }
+            : { t: 'voz-lista', id: m.id }), q.has('voz-lenta') ? 2500 : 300);
+        }
+        if (m.t === 'voz-audio' && window.__vozDemo) window.__vozDemo.audio.push(m.a);
+        if (m.t === 'voz-fin' && window.__vozDemo) window.__vozDemo.fin = m.id;
         if (m.t === 'asistente-diagnostico') {
           setTimeout(() => this.emitir({
             t: 'asistente-diagnostico', id: m.id,
@@ -1036,7 +1309,8 @@
     };
     const est = {
       nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.3', conectados: 1, local: 'umbral-7f3a.local', ip: '192.168.1.34',
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.7', conectados: 1, local: 'umbral-7f3a.local', ip: '192.168.1.34',
+      voz: !q.has('sin-voz'),
     };
     est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {

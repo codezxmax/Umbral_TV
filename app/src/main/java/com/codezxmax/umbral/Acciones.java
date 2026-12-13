@@ -431,6 +431,15 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             case "asistente-diagnostico":
                 diagnosticoPedido(s, m.optString("id", ""));
                 break;
+            case "voz-inicio":
+                vozInicio(s, m.optString("id", ""));
+                break;
+            case "voz-audio":
+                vozAudio(m.optString("id", ""), m.optString("a", ""));
+                break;
+            case "voz-fin":
+                vozFin(m.optString("id", ""), false);
+                break;
             default:
                 break;
         }
@@ -639,7 +648,8 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         String bien = conTexto ? "La tele le preguntó al Asistente: «" + q + "»"
                 : "El Asistente quedó escuchando en la tele: háblale al control de la tele.";
         String dictado = "La tele le dictó al Asistente: «" + q + "»";
-        StringBuilder intentos = new StringBuilder();
+        StringBuilder intentos = new StringBuilder(hora() + " «" + q + "»\n");
+        ultimoPedido = intentos;
         String desde = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(new java.util.Date());
         MainActivity.ejecutar("umbral.actividad()");   // si Umbral está en modo AFK, que despierte
 
@@ -900,7 +910,12 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         d.append("Configuración inicial: ").append(ajusteSeguro("user_setup_complete")).append('\n');
         boolean depuracion = depuracionLista();
         d.append("Control por depuración: ").append(depuracion ? "activo" : "apagado").append('\n');
-        if (!intentos.isEmpty()) d.append("Intentos:\n").append(intentos);
+        if (!intentos.isEmpty()) {
+            d.append("Intentos:\n").append(intentos);
+        } else if (ultimoPedido.length() > 0) {
+            d.append("Último pedido:\n").append(ultimoPedido);
+        }
+        if (!ultimaVoz.isEmpty()) d.append("Última voz del celular: ").append(ultimaVoz).append('\n');
         d.append("Ventanas:\n");
         for (String v : servicio.ultimasVentanas()) d.append("  ").append(v).append('\n');
         List<String> teclas = servicio.ultimasTeclas();
@@ -1092,6 +1107,167 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         difundir(estado());
     }
 
+    @Override
+    public void vozTerminada(int sesion) {
+        synchronized (vozCelular) {
+            if (sesion != vozSesion || vozDe == null) return;
+            avisarVoz(vozDe, "voz-fin", vozId, "");   // el Asistente ya no escucha: el celular deja de grabar
+            limpiarVoz("la cerró el Asistente");
+        }
+    }
+
+    /* ---------- voz en vivo: el micrófono del celular le habla al Asistente de la tele ---------- */
+
+    private final Object vozCelular = new Object();
+    private ServidorRemoto.Sesion vozDe;
+    private String vozId = "";
+    private int vozSesion = -1;
+    private final java.io.ByteArrayOutputStream vozResto = new java.io.ByteArrayOutputStream();
+    private long vozDesde;
+    private long vozUltimo;
+    private int vozTrozos;
+    /** Cómo terminó la última vez que se le habló desde el celular (para el diagnóstico). */
+    private volatile String ultimaVoz = "";
+    /** Lo que se probó en el último pedido al Asistente (para el diagnóstico). */
+    private volatile StringBuilder ultimoPedido = new StringBuilder();
+    private static final long VOZ_MAX_MS = 20_000;
+    private static final long VOZ_SILENCIO_MS = 4_000;
+
+    /** El celular quiere hablarle al Asistente: la tele lo abre escuchando el control de Google. */
+    private void vozInicio(ServidorRemoto.Sesion s, String id) {
+        if (Store.isLocked(app)) {
+            avisarVoz(s, "voz-error", id, "La tele está bloqueada: escribe el PIN para usar el Asistente.");
+            return;
+        }
+        if (control == null || !control.aceptaVoz()) {
+            boolean vincular = control == null || !control.conectado();
+            avisarVoz(s, "voz-error", id, vincular
+                    ? "Para que el Asistente de la tele te escuche por el celular, vincula una vez el control de Google."
+                    : "Esta tele no recibe voz por el control de Google. Usa el botón del Asistente del control de la tele.",
+                    vincular ? "vincular" : "");
+            return;
+        }
+        Thread t = new Thread(() -> {
+            servicio.permitirAsistente();
+            MainActivity.ejecutar("umbral.actividad()");
+            synchronized (vozCelular) {
+                cerrarVoz("empezó otra");   // si quedaba una abierta
+            }
+            int sesion;
+            try {
+                sesion = control.abrirVoz();
+            } catch (IOException e) {
+                ultimaVoz = hora() + " no se abrió: " + e.getMessage();
+                avisarVoz(s, "voz-error", id, "La tele no abrió el Asistente: " + e.getMessage() + ".");
+                return;
+            }
+            synchronized (vozCelular) {
+                vozDe = s;
+                vozId = id;
+                vozSesion = sesion;
+                vozTrozos = 0;
+                vozResto.reset();
+                vozDesde = vozUltimo = SystemClock.uptimeMillis();
+            }
+            avisarVoz(s, "voz-lista", id, "");
+            vigilarVoz(id);
+        }, "umbral-voz");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Audio del celular (PCM de 16 bits, mono, 8 kHz, en base64): va a la tele de a medio segundo. */
+    private void vozAudio(String id, String a) {
+        byte[] pcm;
+        try {
+            pcm = android.util.Base64.decode(a, android.util.Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        synchronized (vozCelular) {
+            if (vozSesion < 0 || !id.equals(vozId)) return;
+            vozUltimo = SystemClock.uptimeMillis();
+            vozResto.write(pcm, 0, pcm.length);
+            while (vozResto.size() >= ControlTV.VOZ_TROZO) {
+                byte[] todo = vozResto.toByteArray();
+                if (!control.mandarVoz(vozSesion, java.util.Arrays.copyOf(todo, ControlTV.VOZ_TROZO))) {
+                    avisarVoz(vozDe, "voz-error", vozId, "Se cortó el control de Google.");
+                    limpiarVoz("se cortó el control de Google");
+                    return;
+                }
+                vozTrozos++;
+                vozResto.reset();
+                vozResto.write(todo, ControlTV.VOZ_TROZO, todo.length - ControlTV.VOZ_TROZO);
+            }
+        }
+    }
+
+    /** El celular dejó de grabar (o pasó mucho rato): el Asistente busca lo que oyó. */
+    private void vozFin(String id, boolean porTiempo) {
+        synchronized (vozCelular) {
+            if (vozSesion < 0 || !id.equals(vozId)) return;
+            ServidorRemoto.Sesion s = vozDe;
+            cerrarVoz(porTiempo ? "por tiempo" : "la cerró el celular");
+            if (porTiempo) avisarVoz(s, "voz-fin", id, "");
+        }
+    }
+
+    /** Manda lo que quedaba, cierra la sesión de voz y olvida la del celular. Con vozCelular tomado. */
+    private void cerrarVoz(String motivo) {
+        if (vozSesion < 0) return;
+        byte[] resto = vozResto.toByteArray();
+        if (resto.length > 0 && control.mandarVoz(vozSesion, resto)) vozTrozos++;
+        control.cerrarVoz(vozSesion);
+        limpiarVoz(motivo);
+    }
+
+    private void limpiarVoz(String motivo) {
+        if (vozSesion >= 0) {
+            ultimaVoz = String.format(Locale.ROOT, "%s sesión %d · %d trozos (%.1f s de audio) · %s", hora(), vozSesion,
+                    vozTrozos, vozTrozos * 0.512, motivo);
+        }
+        vozSesion = -1;
+        vozId = "";
+        vozDe = null;
+        vozResto.reset();
+    }
+
+    /** Si el celular se calla (se cortó o se cerró la página) o pasa demasiado rato, se cierra la sesión. */
+    private void vigilarVoz(String id) {
+        Thread t = new Thread(() -> {
+            while (true) {
+                SystemClock.sleep(500);
+                synchronized (vozCelular) {
+                    if (vozSesion < 0 || !id.equals(vozId)) return;
+                    long ahora = SystemClock.uptimeMillis();
+                    if (ahora - vozUltimo < VOZ_SILENCIO_MS && ahora - vozDesde < VOZ_MAX_MS) continue;
+                }
+                vozFin(id, true);
+                return;
+            }
+        }, "umbral-voz-vigia");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static String hora() {
+        return new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date());
+    }
+
+    private static void avisarVoz(ServidorRemoto.Sesion s, String tipo, String id, String texto) {
+        avisarVoz(s, tipo, id, texto, "");
+    }
+
+    private static void avisarVoz(ServidorRemoto.Sesion s, String tipo, String id, String texto, String accion) {
+        if (s == null) return;
+        try {
+            s.enviar(new JSONObject().put("t", tipo).put("id", id == null ? "" : id).put("v", texto)
+                    .put("accion", accion).toString());
+        } catch (JSONException ignorado) {
+            // no pasa con estos valores
+        }
+    }
+
     private void adbCambio(ControlAdb.Estado e) {
         if (e == ControlAdb.Estado.PERMISO) {
             difundir(avisoJson("La tele está preguntando «¿Permitir la depuración?»: marca «Permitir siempre» y acepta con el control de la tele."));
@@ -1211,6 +1387,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             o.put("appNombre", nombreApp(enPantalla));
             o.put("version", Updater.currentName(app));
             o.put("conectados", servidor == null ? 0 : servidor.conectados());
+            o.put("voz", control != null && control.aceptaVoz());
             String fijo = nombreFijo();
             if (fijo != null) o.put("local", fijo);
             String ip = Red.ipLocal(app);

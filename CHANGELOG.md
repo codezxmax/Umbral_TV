@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.8.7
+
+- **Háblale al Asistente de la tele con el celular:** con el control de Google vinculado, el micrófono de la hoja del Asistente manda tu voz directo al Asistente de la tele, como la app Google TV. Se corta sola cuando terminas de hablar, y lo que dices mientras la tele abre el Asistente no se pierde.
+- Lo que escribes se le dicta al Asistente al ritmo en que se habla, porque escucha en vivo (antes le llegaba todo de golpe).
+- El diagnóstico de la tele muestra lo que se probó en el último pedido y cómo terminó la última vez que le hablaste por el celular.
+
 ## 0.8.6
 
 - **El Asistente, dictado por el control de Google:** en teles como la Caixun, el Asistente no atiende la búsqueda de Android, pero sí al micrófono del control. Ahora la tele dice lo que pediste con su voz y se lo manda al Asistente por el control remoto de Google, igual que el micrófono de la app Google TV. Funciona con lo que escribes, dictas con el teclado o le hablas al celular. La tele recuerda qué forma resultó y la prueba primero.

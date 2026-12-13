@@ -41,14 +41,19 @@ final class ControlTV {
         /** Resultado de pedir el código: true si la tele ya lo muestra; si no, por qué. */
         default void vinculacion(boolean ok, String detalle) {
         }
+
+        /** La tele cerró una sesión de voz (el Asistente dejó de escuchar). */
+        default void vozTerminada(int sesion) {
+        }
     }
 
     /** PING | KEY | IME | VOICE | POWER | VOLUME | APP_LINK */
     private static final int FUNCIONES = 1 | 2 | 4 | 8 | 32 | 64 | 512;
     private static final int VOZ = 8;
     private static final int TECLA_BUSCAR = 84;             // KeyEvent.KEYCODE_SEARCH: con VOICE, abre la sesión de voz
-    private static final int VOZ_TROZO = 20 * 1024;         // como androidtvremote2
-    private static final int VOZ_TROZO_MIN = 8 * 1024;
+    /** Audio por mensaje: 8 KB, medio segundo (512 ms) a 8 kHz. Lo mínimo que espera la tele, como androidtvremote2. */
+    static final int VOZ_TROZO = 8 * 1024;
+    private static final long VOZ_TROZO_MS = 512;
     private static final long VOZ_ESPERA_MS = 3000;
     private static final int CORTA = 3;              // RemoteDirection.SHORT
     private static final int SIN_MENSAJES_MS = 20000; // la tele hace ping cada 5 s
@@ -160,48 +165,85 @@ final class ControlTV {
     }
 
     /**
-     * Le habla al Asistente de la tele como el micrófono de un control: aprieta Buscar, la tele abre una sesión de
-     * voz y se le manda el audio (PCM de 16 bits, mono, 8 kHz). Devuelve null si la tele recibió todo, o por qué no.
-     * Se llama desde otro hilo: espera la respuesta de la tele.
+     * Abre una sesión de voz, como apretar el micrófono de la app Google TV: aprieta Buscar y la tele abre el
+     * Asistente escuchando este control. Devuelve el número de la sesión. Espera a la tele: se llama desde otro hilo.
      */
-    String hablar(byte[] pcm) {
-        if (!conectado()) return "el control de Google no está vinculado";
-        if ((funciones & VOZ) == 0) return "esta tele no recibe voz por el control remoto";
-        int sesion;
+    int abrirVoz() throws IOException {
+        if (!conectado()) throw new IOException("el control de Google no está vinculado");
+        if ((funciones & VOZ) == 0) throw new IOException("esta tele no recibe voz por el control remoto");
         synchronized (voz) {
             vozPedida = true;
             vozLlego = false;
         }
         try {
-            if (!tecla(TECLA_BUSCAR)) return "no se pudo apretar Buscar";
+            if (!tecla(TECLA_BUSCAR)) throw new IOException("no se pudo apretar Buscar");
+            int sesion;
             synchronized (voz) {
                 long fin = System.currentTimeMillis() + VOZ_ESPERA_MS;
                 while (!vozLlego) {
                     long falta = fin - System.currentTimeMillis();
-                    if (falta <= 0) return "la tele no abrió la sesión de voz";
+                    if (falta <= 0) throw new IOException("la tele no abrió la sesión de voz");
                     try {
                         voz.wait(falta);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
-                        return "se interrumpió";
+                        throw new IOException("se interrumpió");
                     }
                 }
                 sesion = vozSesion;
             }
-            if (sesion < 0) return "la tele no quiso abrir la sesión de voz (" + sesion + ")";
-            if (!enviarControl(Proto.nuevo().mensaje(30, Proto.nuevo().numero(1, sesion)).listo())) return "se cortó la conexión";
-            for (int i = 0; i < pcm.length; i += VOZ_TROZO) {
-                byte[] t = java.util.Arrays.copyOfRange(pcm, i, Math.min(pcm.length, i + VOZ_TROZO));
-                if (t.length < VOZ_TROZO_MIN) t = java.util.Arrays.copyOf(t, VOZ_TROZO_MIN);   // relleno con silencio
-                Proto p = Proto.nuevo().numero(1, sesion).bytes(2, t);
-                if (!enviarControl(Proto.nuevo().mensaje(31, p).listo())) return "se cortó la conexión";
+            if (sesion < 0) throw new IOException("la tele no quiso abrir la sesión de voz (" + sesion + ")");
+            if (!enviarControl(Proto.nuevo().mensaje(30, Proto.nuevo().numero(1, sesion)).listo())) {
+                throw new IOException("se cortó la conexión");
             }
-            if (!enviarControl(Proto.nuevo().mensaje(32, Proto.nuevo().numero(1, sesion)).listo())) return "se cortó la conexión";
-            return null;
+            return sesion;
         } finally {
             synchronized (voz) {
                 vozPedida = false;
             }
+        }
+    }
+
+    /** Audio de la sesión: PCM de 16 bits, mono, 8 kHz, de hasta 8 KB (si trae menos, se rellena con silencio). */
+    boolean mandarVoz(int sesion, byte[] pcm) {
+        byte[] t = pcm.length < VOZ_TROZO ? java.util.Arrays.copyOf(pcm, VOZ_TROZO) : pcm;
+        return enviarControl(Proto.nuevo().mensaje(31, Proto.nuevo().numero(1, sesion).bytes(2, t)).listo());
+    }
+
+    /** Termina la sesión de voz: el Asistente deja de escuchar y busca lo que oyó. */
+    boolean cerrarVoz(int sesion) {
+        return enviarControl(Proto.nuevo().mensaje(32, Proto.nuevo().numero(1, sesion)).listo());
+    }
+
+    /**
+     * Le dice al Asistente un audio ya grabado, como si alguien le hablara al micrófono del control: al ritmo en que
+     * se habla (medio segundo por mensaje), porque el Asistente escucha en vivo. Devuelve null si la tele lo recibió
+     * todo, o por qué no. Tarda lo que dura el audio: se llama desde otro hilo.
+     */
+    String hablar(byte[] pcm) {
+        int sesion;
+        try {
+            sesion = abrirVoz();
+        } catch (IOException e) {
+            return e.getMessage();
+        }
+        try {
+            Thread.sleep(300);   // que el Asistente alcance a abrir el micrófono
+            long inicio = System.currentTimeMillis();
+            int n = 0;
+            for (int i = 0; i < pcm.length; i += VOZ_TROZO, n++) {
+                long falta = inicio + n * VOZ_TROZO_MS * 9 / 10 - System.currentTimeMillis();   // apenas más rápido que en vivo
+                if (falta > 0) Thread.sleep(falta);
+                if (!mandarVoz(sesion, java.util.Arrays.copyOfRange(pcm, i, Math.min(pcm.length, i + VOZ_TROZO)))) {
+                    return "se cortó la conexión";
+                }
+            }
+            Thread.sleep(400);
+            return cerrarVoz(sesion) ? null : "se cortó la conexión";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            cerrarVoz(sesion);
+            return "se interrumpió";
         }
     }
 
@@ -392,6 +434,12 @@ final class ControlTV {
                     vozLlego = true;
                     voz.notifyAll();
                 }
+            }
+        } else if ((sub = Proto.sub(m, 32)) != null) {                // remote_voice_end: el Asistente dejó de escuchar
+            try {
+                oyente.vozTerminada((int) Proto.numero(sub, 1, 0));
+            } catch (RuntimeException ignorado) {
+                // solo es un aviso
             }
         } else if (Proto.tiene(m, 40)) {                              // remote_start: lista para recibir
             marcarVinculada();
