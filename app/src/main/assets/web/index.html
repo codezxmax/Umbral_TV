@@ -3,18 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>Umbral</title>
+<title>Umbral TV</title>
+<link rel="icon" href="img/marca.svg">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 
+<div id="fondo" aria-hidden="true">
+  <div class="aurora a1"></div>
+  <div class="aurora a2"></div>
+  <div class="aurora a3"></div>
+  <div class="rejilla"></div>
+</div>
+
 <main id="lock" class="screen" hidden>
+  <div class="marca"><img src="img/marca.svg" alt=""><span>Umbral</span><b>TV</b></div>
   <section class="lock-time">
     <div class="clock" data-clock>--:--</div>
     <div class="date" data-date></div>
+    <div class="clima-linea" data-clima-linea hidden></div>
   </section>
   <section class="lock-panel">
-    <div class="avatar" data-initial></div>
+    <div class="avatar"><span data-initial></span></div>
     <div class="who" data-name></div>
     <div class="hint" id="lock-hint">Ingresa tu PIN</div>
     <div class="dots" id="lock-dots"></div>
@@ -26,11 +36,17 @@
 <main id="home" class="screen" hidden>
   <div class="scroller" id="home-scroll">
     <header class="bar">
-      <div>
-        <div class="hello">Hola, <span data-name></span></div>
-        <div class="date" data-date></div>
+      <div class="saludo">
+        <img class="logo" src="img/marca.svg" alt="">
+        <div>
+          <div class="hello">Hola, <span data-name></span></div>
+          <div class="date" data-date></div>
+        </div>
       </div>
-      <div class="clock" data-clock>--:--</div>
+      <div class="bar-der">
+        <div class="clima-chip" data-clima-chip hidden></div>
+        <div class="clock" data-clock>--:--</div>
+      </div>
     </header>
 
     <div id="notices"></div>
@@ -64,8 +80,46 @@
   </div>
 </div>
 
+<div class="modal" id="remoto" hidden>
+  <div class="sheet remoto">
+    <div class="qr-caja"><div id="qr"></div></div>
+    <div class="remoto-info">
+      <h3>Controla la tele desde tu celular</h3>
+      <p class="hint">Escanea el código con la cámara del celular, Android o iPhone. Se abre un control remoto con teclado.</p>
+      <p class="url" id="remoto-url"></p>
+      <ul class="estado" id="remoto-estado"></ul>
+      <div class="acciones">
+        <button class="btn f" id="remoto-nuevo">Nuevo código</button>
+        <button class="btn f" id="remoto-cerrar">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="afk" hidden>
+  <div class="escena" id="afk-a"></div>
+  <div class="escena" id="afk-b"></div>
+  <div class="afk-velo"></div>
+  <div class="marca afk-marca"><img src="img/marca.svg" alt=""><span>Umbral</span><b>TV</b></div>
+  <div class="afk-frase" id="afk-frase" hidden></div>
+  <div class="afk-abajo">
+    <div class="afk-hora">
+      <div class="clock" data-clock>--:--</div>
+      <div class="date" data-date></div>
+      <div class="afk-chips" id="afk-chips"></div>
+    </div>
+    <div class="afk-animo" id="afk-animo">
+      <span>Para hoy</span>
+      <p id="afk-animo-texto"></p>
+    </div>
+  </div>
+  <div class="afk-credito" id="afk-credito"></div>
+</div>
+
 <div class="toast" id="toast" hidden></div>
 
+<script src="qrcode.js"></script>
+<script src="afk.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

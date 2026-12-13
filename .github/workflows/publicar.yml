@@ -1,13 +1,13 @@
 name: Publicar versión
 
-# Compila Umbral en cada push y pull request. Cuando llega a main una versión de
+# Compila Umbral TV en cada push y pull request. Cuando llega a main una versión de
 # app/build.gradle que todavía no tiene release, la compila firmada con la llave de los
 # secretos del repositorio y publica el release con umbral.apk, version.json (lo que lee la
-# app para actualizarse) e Umbral-instalador.zip.
+# app para actualizarse) y UmbralTV-instalador.zip.
 
 on:
   push:
-    branches: [main]
+    branches: [main, desarrollo]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -122,9 +122,9 @@ jobs:
               "notas": open("notas.md", encoding="utf-8").read().strip(),
           }, open("version.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
           EOF
-          mkdir -p instalador/Umbral
-          cp instalar.bat umbral.apk instalador/Umbral/
-          (cd instalador && zip -qr ../Umbral-instalador.zip Umbral)
+          mkdir -p instalador/UmbralTV
+          cp instalar.bat umbral.apk instalador/UmbralTV/
+          (cd instalador && zip -qr ../UmbralTV-instalador.zip UmbralTV)
           sha256sum umbral.apk
 
       - name: Guardar como artefacto
@@ -135,7 +135,7 @@ jobs:
           path: |
             umbral.apk
             version.json
-            Umbral-instalador.zip
+            UmbralTV-instalador.zip
 
       - name: Publicar el release
         if: steps.version.outputs.publicar == 'true'
@@ -143,9 +143,9 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.etiqueta }}
           target_commitish: ${{ github.sha }}
-          name: Umbral ${{ steps.version.outputs.nombre }}
+          name: Umbral TV ${{ steps.version.outputs.nombre }}
           body_path: notas.md
           files: |
             umbral.apk
             version.json
-            Umbral-instalador.zip
+            UmbralTV-instalador.zip

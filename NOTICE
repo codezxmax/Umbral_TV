@@ -1,4 +1,20 @@
-Umbral
+Umbral TV
 Copyright 2026 CodezxMax (https://github.com/codezxmax)
 
 Este producto incluye software desarrollado por CodezxMax.
+
+También incluye o se basa en trabajo de terceros:
+
+- El protocolo del control remoto de Android TV (vinculación y control desde el celular)
+  está adaptado de androidtvremote2 (https://github.com/tronikos/androidtvremote2),
+  licencia Apache 2.0.
+- QR Code Generator for JavaScript, Copyright (c) 2009 Kazuhiko Arase
+  (https://github.com/kazuhikoarase/qrcode-generator), licencia MIT.
+- Fuente Space Grotesk, Copyright 2020 The Space Grotesk Project Authors, y fuente Inter,
+  Copyright 2016 The Inter Project Authors, ambas con licencia SIL Open Font License 1.1.
+
+Los textos de esas licencias están en app/src/main/assets/web/LICENCIAS.txt y
+app/src/main/assets/web/fuentes/OFL.txt.
+
+Mientras se usa, la app muestra datos del clima de Open-Meteo (https://open-meteo.com,
+CC BY 4.0) y fotos de Wikimedia Commons con el autor y la licencia de cada una.

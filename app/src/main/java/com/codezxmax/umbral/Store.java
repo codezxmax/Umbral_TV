@@ -10,7 +10,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 
-/** Datos guardados de Umbral: nombre, PIN (solo su hash) y si la sesión está bloqueada. */
+/** Datos guardados de Umbral TV: nombre, PIN (solo su hash), bloqueo, modo AFK y código del control remoto. */
 final class Store {
 
     static final String DEFAULT_PIN = "1234";
@@ -112,6 +112,30 @@ final class Store {
                 .putBoolean("pinDefault", false)
                 .apply();
         return true;
+    }
+
+    /** Minutos sin tocar el control antes del modo AFK en Umbral TV (0 = nunca). */
+    static int afkMinutos(Context c) {
+        return prefs(c).getInt("afk", 5);
+    }
+
+    static void setAfkMinutos(Context c, int minutos) {
+        prefs(c).edit().putInt("afk", Math.max(0, Math.min(120, minutos))).apply();
+    }
+
+    /** Código secreto del QR del control remoto. Se crea la primera vez. */
+    static synchronized String tokenRemoto(Context c) {
+        String t = prefs(c).getString("remoto", null);
+        return t != null ? t : nuevoTokenRemoto(c);
+    }
+
+    /** Código nuevo: los celulares que tenían el anterior quedan desconectados. */
+    static synchronized String nuevoTokenRemoto(Context c) {
+        byte[] b = new byte[16];
+        new SecureRandom().nextBytes(b);
+        String t = hex(b);
+        prefs(c).edit().putString("remoto", t).apply();
+        return t;
     }
 
     private static boolean matches(Context c, String pin) {

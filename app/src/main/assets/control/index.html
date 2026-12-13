@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1036">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Umbral TV">
+<title>Umbral TV · Control</title>
+<link rel="icon" href="img/marca.svg">
+<link rel="icon" sizes="192x192" href="icono-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="control.css">
+</head>
+<body>
+
+<header class="barra">
+  <img class="logo" src="img/marca.svg" alt="">
+  <div class="titulo">
+    <b>Umbral <i>TV</i></b>
+    <span id="linea">Conectando…</span>
+  </div>
+  <span class="punto" id="punto"></span>
+</header>
+
+<main>
+
+  <!-- Control -->
+  <section class="panel activo" id="p-control">
+    <button class="aviso-vincular" id="aviso-vincular" data-ir="ajustes" hidden>
+      Para usar flechas y teclado en Netflix, YouTube y las demás apps, <b>vincula el control avanzado</b>.
+    </button>
+
+    <div class="modo">
+      <button class="sel activo" id="modo-cruz">Cruz</button>
+      <button class="sel" id="modo-pad">Touchpad</button>
+    </div>
+
+    <div class="cruz" id="cruz">
+      <button class="flecha arriba" data-k="arriba" aria-label="Arriba"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+      <button class="flecha izquierda" data-k="izquierda" aria-label="Izquierda"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button class="ok" data-k="ok">OK</button>
+      <button class="flecha derecha" data-k="derecha" aria-label="Derecha"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button class="flecha abajo" data-k="abajo" aria-label="Abajo"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    </div>
+
+    <div class="pad" id="pad" hidden>
+      <p>Desliza para moverte · Toca para elegir</p>
+    </div>
+
+    <div class="fila tres">
+      <button class="b" data-k="atras"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-2"/></svg>Atrás</button>
+      <button class="b" data-k="inicio"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg>Inicio</button>
+      <button class="b" data-k="menu"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg>Menú</button>
+    </div>
+
+    <div class="fila medios">
+      <button class="b" data-k="anterior" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M7 6v12"/><path d="M18 6l-8 6 8 6z"/></svg></button>
+      <button class="b" data-k="retroceder" aria-label="Retroceder"><svg viewBox="0 0 24 24"><path d="M12 7l-6 5 6 5zM20 7l-6 5 6 5z"/></svg></button>
+      <button class="b grande" data-k="play" aria-label="Reproducir o pausar"><svg viewBox="0 0 24 24"><path d="M6 5l9 7-9 7z"/><path d="M17 6v12M20.5 6v12"/></svg></button>
+      <button class="b" data-k="adelantar" aria-label="Adelantar"><svg viewBox="0 0 24 24"><path d="M12 7l6 5-6 5zM4 7l6 5-6 5z"/></svg></button>
+      <button class="b" data-k="siguiente" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M17 6v12"/><path d="M6 6l8 6-8 6z"/></svg></button>
+    </div>
+
+    <div class="fila volumen">
+      <button class="b" data-k="vol-" aria-label="Bajar volumen"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h4"/></svg></button>
+      <button class="b" data-k="silencio" aria-label="Silenciar"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg></button>
+      <button class="b" data-k="vol+" aria-label="Subir volumen"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 12h6M19 9v6"/></svg></button>
+    </div>
+
+    <div class="fila tres">
+      <button class="b" id="ver-numeros"><svg viewBox="0 0 24 24"><path d="M5 5h3v3H5zM10.5 5h3v3h-3zM16 5h3v3h-3zM5 10.5h3v3H5zM10.5 10.5h3v3h-3zM16 10.5h3v3h-3zM10.5 16h3v3h-3z"/></svg>Números</button>
+      <button class="b" data-k="buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Buscar</button>
+      <button class="b" data-k="power"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>Apagar</button>
+    </div>
+  </section>
+
+  <!-- Teclado -->
+  <section class="panel" id="p-teclado">
+    <h2>Escribir en la tele</h2>
+    <p class="ayuda">Elige en la tele un buscador o un campo de texto. Lo que escribas aquí aparece allá al tiro.</p>
+    <input id="texto" type="text" enterkeyhint="search" placeholder="Escribe aquí…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="fila cuatro">
+      <button class="b" id="t-limpiar">Limpiar</button>
+      <button class="b" id="t-borrar" aria-label="Borrar una letra en la tele"><svg viewBox="0 0 24 24"><path d="M9 6h11v12H9l-6-6z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg></button>
+      <button class="b" id="t-guardar">Guardar</button>
+      <button class="b primario" id="t-enter">Buscar ↵</button>
+    </div>
+    <p class="ayuda nota">Si el campo de la tele ya tenía texto, mantén apretado <b>⌫</b> para borrarlo.</p>
+    <h3>Sugerencias</h3>
+    <div class="chips" id="sugerencias"></div>
+    <h3>Textos guardados</h3>
+    <ul class="lista" id="guardados"></ul>
+    <button class="enlace-mini" id="t-olvidar">Borrar el historial</button>
+  </section>
+
+  <!-- Apps -->
+  <section class="panel" id="p-apps">
+    <h2>Apps de la tele</h2>
+    <div class="apps" id="apps"></div>
+    <h3>Abrir un enlace en la tele</h3>
+    <p class="ayuda">Pega un enlace de YouTube, Netflix u otra página.</p>
+    <form class="en-linea" id="f-enlace">
+      <input type="url" id="enlace" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+      <button class="b primario">Abrir</button>
+    </form>
+  </section>
+
+  <!-- Perfiles -->
+  <section class="panel" id="p-perfiles">
+    <h2>Perfiles con código</h2>
+    <p class="ayuda">Guarda el código de un perfil, por ejemplo uno de Netflix. Cuando la tele lo pida, toca “Escribir código” y la tele lo escribe sola. El código se guarda cifrado en la tele, no en este celular.</p>
+    <ul class="lista perfiles" id="perfiles"></ul>
+    <h3>Nuevo perfil</h3>
+    <form class="formulario" id="f-perfil">
+      <input id="pf-nombre" placeholder="Nombre (por ejemplo: Netflix · Papá)" maxlength="40" autocomplete="off">
+      <select id="pf-app"></select>
+      <input id="pf-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="Código (4 a 8 números)" autocomplete="off">
+      <button class="b primario">Guardar perfil</button>
+    </form>
+  </section>
+
+  <!-- Ajustes -->
+  <section class="panel" id="p-ajustes">
+    <h2>Control avanzado</h2>
+    <div class="tarjeta" id="vinculo"></div>
+
+    <h2>Clima</h2>
+    <div class="tarjeta">
+      <p id="ciudad-actual">Ciudad: —</p>
+      <form class="en-linea" id="f-ciudad">
+        <input id="ciudad" placeholder="Busca tu ciudad" autocomplete="off">
+        <button class="b">Buscar</button>
+      </form>
+      <ul class="lista" id="ciudades"></ul>
+    </div>
+
+    <h2>Modo AFK</h2>
+    <div class="tarjeta">
+      <label class="campo">Se activa en Umbral TV después de
+        <select id="afk">
+          <option value="0">Nunca</option>
+          <option value="2">2 minutos</option>
+          <option value="5">5 minutos</option>
+          <option value="10">10 minutos</option>
+          <option value="15">15 minutos</option>
+          <option value="30">30 minutos</option>
+        </select>
+      </label>
+      <button class="b" id="afk-ahora">Activar ahora</button>
+    </div>
+
+    <h2>Tele</h2>
+    <div class="fila dos">
+      <button class="b" id="abrir-umbral">Abrir Umbral TV</button>
+      <button class="b" id="bloquear">Bloquear la tele</button>
+    </div>
+    <p class="version" id="version"></p>
+  </section>
+</main>
+
+<div class="numeros" id="numeros" hidden>
+  <div class="hoja">
+    <div class="teclas" id="teclas-num"></div>
+    <button class="b" id="cerrar-numeros">Cerrar</button>
+  </div>
+</div>
+
+<nav class="tabs">
+  <button class="tab activo" data-tab="control"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg>Control</button>
+  <button class="tab" data-tab="teclado"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg>Teclado</button>
+  <button class="tab" data-tab="apps"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>Apps</button>
+  <button class="tab" data-tab="perfiles"><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.5"/><path d="M3 19c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5"/><circle cx="17.5" cy="15.5" r="2.5"/><path d="M17.5 13v-2"/></svg>Perfiles</button>
+  <button class="tab" data-tab="ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Ajustes</button>
+</nav>
+
+<div class="sin-token" id="sin-token" hidden>
+  <img src="img/marca.svg" alt="">
+  <h2>Escanea el código de la tele</h2>
+  <p>En Umbral TV, entra a <b>Sistema › Control remoto</b> y escanea el código QR con la cámara de este celular.</p>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="control.js"></script>
+</body>
+</html>

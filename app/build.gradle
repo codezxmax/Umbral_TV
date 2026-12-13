@@ -17,8 +17,8 @@ if (propiedades.exists()) {
 firmaClave = firmaClave?.trim()
 def hayFirma = firmaArchivo && firmaClave
 
-// Umbral busca versiones nuevas en los releases del repositorio que lo compila.
-def repositorio = System.getenv('GITHUB_REPOSITORY') ?: 'codezxmax/Umbral'
+// Umbral TV busca versiones nuevas en los releases del repositorio que lo compila.
+def repositorio = System.getenv('GITHUB_REPOSITORY') ?: 'codezxmax/Umbral_TV'
 
 android {
     namespace 'com.codezxmax.umbral'
@@ -28,8 +28,8 @@ android {
         applicationId 'com.codezxmax.umbral'
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName '0.2.1'
+        versionCode 4
+        versionName '0.3.0'
         resValue 'string', 'update_url', "https://github.com/${repositorio}/releases/latest/download/version.json"
     }
 

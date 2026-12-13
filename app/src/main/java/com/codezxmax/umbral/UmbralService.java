@@ -28,8 +28,10 @@ import java.util.Set;
  *  - muestra el inicio de sesión al encender y al volver del modo de espera,
  *  - hace que el botón Inicio del control abra Umbral en vez del inicio de Android TV,
  *  - si el inicio de Android TV aparece (por ejemplo, al salir de Netflix), vuelve a Umbral,
- *  - mientras la sesión esté bloqueada, vuelve a Umbral si se abre otra app.
- * Se desactiva en Ajustes > Accesibilidad > Umbral.
+ *  - mientras la sesión esté bloqueada, vuelve a Umbral si se abre otra app,
+ *  - atiende el control desde el celular (Acciones) y, con la tele prendida, revisa cada 2 minutos
+ *    si hay una versión nueva, el clima y las fotos del modo AFK.
+ * Se desactiva en Ajustes > Accesibilidad > Umbral TV.
  */
 public class UmbralService extends AccessibilityService {
 
@@ -54,6 +56,7 @@ public class UmbralService extends AccessibilityService {
     /** Si después de abrir Umbral el inicio de Android TV sigue adelante, se vuelve a intentar. */
     private static final long CHECK_MS = 900;
     private static final int MAX_RETRIES = 3;
+    private static final long REVISAR_MS = 2 * 60 * 1000L;
 
     private final Set<String> otherHomes = new HashSet<>();   // "paquete/clase" de otros inicios
     private final Set<String> allowed = new HashSet<>();
@@ -64,17 +67,40 @@ public class UmbralService extends AccessibilityService {
     private int retries;
     private long lastShown;
     private boolean registered;
+    private Acciones acciones;
+    private volatile boolean pantallaEncendida = true;
 
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                pantallaEncendida = false;
                 Store.lock(c);
                 show(MainActivity.EXTRA_LOCK, true);   // queda lista para cuando se prenda
             } else {
+                pantallaEncendida = true;
                 refresh();
                 if (Store.isLocked(c)) show(MainActivity.EXTRA_LOCK, true);
+                handler.post(revisar);
             }
+        }
+    };
+
+    /** Con la tele prendida: versión nueva, clima y fotos (cada uno decide si ya toca pedirlo). */
+    private final Runnable revisar = new Runnable() {
+        @Override
+        public void run() {
+            handler.removeCallbacks(this);
+            if (pantallaEncendida) {
+                Updater.check(UmbralService.this, false, () -> handler.post(() -> {
+                    if (Updater.pending(UmbralService.this) == null) return;
+                    MainActivity.ejecutar("umbral.sync()");
+                    MainActivity.autoActualizar();
+                }));
+                Clima.actualizar(UmbralService.this, false, () -> MainActivity.ejecutar("umbral.climaCambio()"));
+                Fondos.actualizar(UmbralService.this, false);
+            }
+            handler.postDelayed(this, REVISAR_MS);
         }
     };
 
@@ -99,6 +125,9 @@ public class UmbralService extends AccessibilityService {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(screen, f);
         registered = true;
+        acciones = new Acciones(this);
+        acciones.iniciar();
+        handler.post(revisar);
         // Recién prendido el TV: mostrar el inicio de sesión de inmediato.
         if (SystemClock.elapsedRealtime() < FRESH_BOOT_MS && Store.isLocked(this)) {
             show(MainActivity.EXTRA_LOCK, true);
@@ -114,6 +143,7 @@ public class UmbralService extends AccessibilityService {
         if (isOverlay(pkg)) return;   // teclados y avisos del sistema no cambian nada
         String prev = previous;
         previous = pkg;
+        if (acciones != null) acciones.enPantalla(pkg);
 
         if (pkg.equals(getPackageName())) {
             onStockHome = false;
@@ -163,6 +193,11 @@ public class UmbralService extends AccessibilityService {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(check);
+        handler.removeCallbacks(revisar);
+        if (acciones != null) {
+            acciones.detener();
+            acciones = null;
+        }
         if (registered) {
             try {
                 unregisterReceiver(screen);
@@ -172,6 +207,24 @@ public class UmbralService extends AccessibilityService {
             registered = false;
         }
         super.onDestroy();
+    }
+
+    /* ---------- para el control desde el celular (se llaman desde otros hilos) ---------- */
+
+    void irAlInicio() {
+        handler.post(() -> show(currentExtra(), true));
+    }
+
+    void mostrarBloqueo() {
+        handler.post(() -> show(MainActivity.EXTRA_LOCK, true));
+    }
+
+    void mostrarAfk() {
+        handler.post(() -> {
+            show(currentExtra(), true);
+            handler.postDelayed(() -> MainActivity.ejecutar("umbral.afk()"), 700);
+            handler.postDelayed(() -> MainActivity.ejecutar("umbral.afk()"), 1600);
+        });
     }
 
     private String currentExtra() {

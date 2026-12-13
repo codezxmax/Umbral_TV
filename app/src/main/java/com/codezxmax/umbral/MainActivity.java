@@ -14,6 +14,7 @@ import android.media.tv.TvContract;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.KeyEvent;
@@ -32,12 +33,10 @@ import android.widget.FrameLayout;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.util.HashMap;
+import java.lang.ref.WeakReference;
 
 /**
- * Pantalla de Umbral (inicio de sesión + menú). También se declara como pantalla de inicio
+ * Pantalla de Umbral TV (inicio de sesión + menú). También se declara como pantalla de inicio
  * del TV. La interfaz es la página de assets/web, servida dentro de la app (sin internet).
  */
 public class MainActivity extends Activity {
@@ -46,15 +45,51 @@ public class MainActivity extends Activity {
     static final String EXTRA_HOME = "umbral.home";
 
     /** Dominio reservado por Android para contenido local de un WebView; nunca sale a la red. */
-    private static final String HOST = "appassets.androidplatform.net";
-    private static final int BACKGROUND = 0xFF111214;
+    private static final String HOST = Recursos.HOST;
+    private static final int BACKGROUND = 0xFF070A1D;
 
     /** true mientras Umbral está en primer plano. */
     static volatile boolean visible;
     private static final int PEDIR_INICIO = 7;
 
+    private static WeakReference<MainActivity> actual = new WeakReference<>(null);
+
     private WebView web;
     private boolean ready;
+
+    /** Ejecuta código en la página si Umbral TV está en pantalla. Se puede llamar desde cualquier hilo. */
+    static void ejecutar(String codigo) {
+        MainActivity a = actual.get();
+        if (a != null && visible) a.js(codigo);
+    }
+
+    /** Una tecla del control del celular para la interfaz de Umbral TV. false si no está en pantalla. */
+    static boolean tecla(int codigo) {
+        MainActivity a = actual.get();
+        if (a == null || !visible) return false;
+        a.runOnUiThread(() -> {
+            if (a.web == null) return;
+            long t = SystemClock.uptimeMillis();
+            a.web.dispatchKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, codigo, 0));
+            a.web.dispatchKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, codigo, 0));
+        });
+        return true;
+    }
+
+    /** Si hay versión nueva y Umbral TV está en el menú, abre el instalador (una vez por versión). */
+    static void autoActualizar() {
+        MainActivity a = actual.get();
+        if (a != null) a.runOnUiThread(a::intentarActualizar);
+    }
+
+    private void intentarActualizar() {
+        if (!visible || Store.isLocked(this) || Updater.busy) return;
+        if (Updater.pending(this) == null || !Updater.autoPermitida(this)) return;
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) return;
+        Updater.marcarAuto(this);
+        js("umbral.actualizandoSola()");
+        Updater.install(this, message -> js("umbral.updateFailed(" + JSONObject.quote(message) + ")"));
+    }
 
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override
@@ -75,6 +110,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        actual = new WeakReference<>(this);
         Store.init(this);
         getWindow().getDecorView().setBackgroundColor(BACKGROUND);
         createWebView();
@@ -135,7 +171,11 @@ public class MainActivity extends Activity {
         super.onResume();
         visible = true;
         js("umbral.sync()");
-        Updater.check(this, false, () -> js("umbral.sync()"));
+        intentarActualizar();
+        Updater.check(this, false, () -> runOnUiThread(() -> {
+            js("umbral.sync()");
+            intentarActualizar();
+        }));
     }
 
     @Override
@@ -146,6 +186,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (actual.get() == this) actual.clear();
         unregister(screenOff);
         unregister(packages);
         if (web != null) {
@@ -296,7 +337,7 @@ public class MainActivity extends Activity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            return serve(request.getUrl());
+            return Recursos.servir(MainActivity.this, request.getUrl());
         }
 
         @Override
@@ -317,40 +358,5 @@ public class MainActivity extends Activity {
             }
             return true;
         }
-    }
-
-    private WebResourceResponse serve(Uri uri) {
-        if (!HOST.equals(uri.getHost())) return status(403, "Forbidden");
-        String path = uri.getPath();
-        if (path == null || path.isEmpty() || "/".equals(path)) path = "/index.html";
-        if (path.startsWith("/banner/")) return png(Apps.image(this, path.substring(8), true));
-        if (path.startsWith("/icon/")) return png(Apps.image(this, path.substring(6), false));
-        if (path.contains("..")) return status(404, "Not Found");
-        String asset = "web" + path;
-        try {
-            return new WebResourceResponse(mime(asset), "utf-8", getAssets().open(asset));
-        } catch (IOException e) {
-            return status(404, "Not Found");
-        }
-    }
-
-    private static WebResourceResponse png(byte[] data) {
-        if (data == null) return status(404, "Not Found");
-        return new WebResourceResponse("image/png", null, new ByteArrayInputStream(data));
-    }
-
-    private static WebResourceResponse status(int code, String reason) {
-        return new WebResourceResponse("text/plain", "utf-8", code, reason,
-                new HashMap<>(), new ByteArrayInputStream(new byte[0]));
-    }
-
-    private static String mime(String name) {
-        if (name.endsWith(".html")) return "text/html";
-        if (name.endsWith(".css")) return "text/css";
-        if (name.endsWith(".js")) return "application/javascript";
-        if (name.endsWith(".svg")) return "image/svg+xml";
-        if (name.endsWith(".png")) return "image/png";
-        if (name.endsWith(".woff2")) return "font/woff2";
-        return "application/octet-stream";
     }
 }

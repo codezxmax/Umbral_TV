@@ -1,0 +1,577 @@
+/*
+ * Umbral TV — control remoto para el celular.
+ * Lo entrega la propia tele (http://IP-de-la-tele:8642/#t=CÓDIGO) y habla con ella por un WebSocket.
+ * Abierto como archivo (file://) usa una tele simulada, para ver el diseño.
+ */
+(() => {
+  'use strict';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const DEMO = location.protocol === 'file:';
+  const vibrar = () => { try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* sin vibración */ } };
+
+  /* ---------- código del QR ---------- */
+
+  const desdeQr = new URLSearchParams(location.hash.slice(1)).get('t');
+  let token = desdeQr || '';
+  try {
+    if (desdeQr) localStorage.setItem('umbral-token', desdeQr);
+    else token = localStorage.getItem('umbral-token') || '';
+  } catch (e) { /* sin almacenamiento */ }
+  if (!token && !DEMO) $('#sin-token').hidden = false;
+
+  // El manifiesto lo arma la tele con el código adentro, así "Agregar a pantalla de inicio" abre el control ya conectado.
+  if (token && !DEMO) {
+    const l = document.createElement('link');
+    l.rel = 'manifest';
+    l.href = `manifest.webmanifest?t=${encodeURIComponent(token)}`;
+    document.head.appendChild(l);
+  }
+
+  /* ---------- conexión ---------- */
+
+  let ws = null;
+  let pausa = 1000;
+  let latido = 0;
+  let abrio = false;
+  let fallasSeguidas = 0;
+  let estado = {};
+  let ajustes = {};
+  let apps = [];
+  let perfiles = [];
+  let textos = [];
+  let historial = [];
+
+  function conectar() {
+    if (!token && !DEMO) return;
+    clearInterval(latido);
+    abrio = false;
+    linea('Conectando…', '');
+    ws = DEMO ? teleDeMentira() : new WebSocket(`ws://${location.host}/ws?t=${encodeURIComponent(token)}`);
+    ws.onopen = () => {
+      abrio = true;
+      fallasSeguidas = 0;
+      pausa = 1000;
+      latido = setInterval(() => enviar({ t: 'ping' }), 25000);
+    };
+    ws.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      recibir(m);
+    };
+    ws.onclose = () => {
+      clearInterval(latido);
+      if (!abrio && ++fallasSeguidas >= 3) {
+        linea('No se pudo conectar. Escanea de nuevo el código de la tele.', 'mal');
+      } else {
+        linea('Sin conexión con la tele. Reintentando…', 'mal');
+      }
+      setTimeout(conectar, pausa);
+      pausa = Math.min(pausa * 2, 10000);
+    };
+  }
+
+  function enviar(o) {
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify(o));
+      return true;
+    }
+    if (o.t !== 'ping') aviso('Sin conexión con la tele.');
+    return false;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && (!ws || ws.readyState > 1)) { pausa = 500; conectar(); }
+  });
+
+  function linea(texto, tipo) {
+    $('#linea').textContent = texto;
+    $('#punto').className = 'punto' + (tipo ? ' ' + tipo : '');
+  }
+
+  /* ---------- mensajes de la tele ---------- */
+
+  function recibir(m) {
+    switch (m.t) {
+      case 'estado':
+        estado = m;
+        pintarEstado();
+        break;
+      case 'ajustes':
+        ajustes = m;
+        pintarAjustes();
+        break;
+      case 'apps':
+        apps = m.lista || [];
+        pintarApps();
+        pintarPerfiles();
+        break;
+      case 'perfiles':
+        perfiles = m.lista || [];
+        pintarPerfiles();
+        break;
+      case 'textos':
+        textos = m.lista || [];
+        historial = m.historial || [];
+        pintarSugerencias();
+        pintarGuardados();
+        break;
+      case 'ciudades':
+        pintarCiudades(m.lista || []);
+        break;
+      case 'aviso':
+        aviso(m.v);
+        break;
+      default:
+        break;
+    }
+  }
+
+  function pintarEstado() {
+    const partes = ['Conectado'];
+    if (estado.bloqueado) partes.push('tele bloqueada');
+    else if (estado.appNombre) partes.push(`en la tele: ${estado.appNombre}`);
+    linea(partes.join(' · '), 'ok');
+    $('#aviso-vincular').hidden = !(estado.avanzado === 'sin-vincular' || estado.avanzado === 'esperando');
+    $('#version').textContent = estado.version ? `Umbral TV ${estado.version}` : '';
+    pintarVinculo();
+  }
+
+  /* ---------- pestañas ---------- */
+
+  function irA(nombre) {
+    $$('.tab').forEach((t) => t.classList.toggle('activo', t.dataset.tab === nombre));
+    $$('.panel').forEach((p) => p.classList.toggle('activo', p.id === `p-${nombre}`));
+    window.scrollTo(0, 0);
+  }
+
+  $$('.tab').forEach((t) => t.addEventListener('click', () => irA(t.dataset.tab)));
+  $$('[data-ir]').forEach((b) => b.addEventListener('click', () => irA(b.dataset.ir)));
+
+  /* ---------- botones del control ---------- */
+
+  const REPITEN = new Set(['arriba', 'abajo', 'izquierda', 'derecha', 'vol+', 'vol-']);
+
+  function tecla(k) {
+    vibrar();
+    enviar({ t: 'tecla', k });
+  }
+
+  $$('[data-k]').forEach((b) => {
+    let espera = 0;
+    let repite = 0;
+    const soltar = () => {
+      clearTimeout(espera);
+      clearInterval(repite);
+      b.classList.remove('apretado');
+    };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      b.classList.add('apretado');
+      tecla(b.dataset.k);
+      if (REPITEN.has(b.dataset.k)) {
+        espera = setTimeout(() => { repite = setInterval(() => tecla(b.dataset.k), 130); }, 420);
+      }
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => b.addEventListener(ev, soltar));
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+
+  /* ---------- touchpad: deslizar mueve, tocar elige ---------- */
+
+  function modo(pad) {
+    $('#cruz').hidden = pad;
+    $('#pad').hidden = !pad;
+    $('#modo-cruz').classList.toggle('activo', !pad);
+    $('#modo-pad').classList.toggle('activo', pad);
+    try { localStorage.setItem('umbral-modo', pad ? 'pad' : 'cruz'); } catch (e) { /* nada */ }
+  }
+
+  $('#modo-cruz').addEventListener('click', () => modo(false));
+  $('#modo-pad').addEventListener('click', () => modo(true));
+  try { if (localStorage.getItem('umbral-modo') === 'pad') modo(true); } catch (e) { /* nada */ }
+
+  (() => {
+    const pad = $('#pad');
+    const PASO = 38;
+    let x0 = 0;
+    let y0 = 0;
+    let inicio = 0;
+    let movio = false;
+    let activo = false;
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pad.setPointerCapture(e.pointerId);
+      activo = true;
+      movio = false;
+      x0 = e.clientX;
+      y0 = e.clientY;
+      inicio = Date.now();
+      pad.classList.add('toque');
+    });
+    pad.addEventListener('pointermove', (e) => {
+      if (!activo) return;
+      const dx = e.clientX - x0;
+      const dy = e.clientY - y0;
+      if (Math.abs(dx) < PASO && Math.abs(dy) < PASO) return;
+      movio = true;
+      if (Math.abs(dx) > Math.abs(dy)) tecla(dx > 0 ? 'derecha' : 'izquierda');
+      else tecla(dy > 0 ? 'abajo' : 'arriba');
+      x0 = e.clientX;
+      y0 = e.clientY;
+    });
+    const fin = () => {
+      if (!activo) return;
+      activo = false;
+      pad.classList.remove('toque');
+      if (!movio && Date.now() - inicio < 350) tecla('ok');
+    };
+    pad.addEventListener('pointerup', fin);
+    pad.addEventListener('pointercancel', () => { activo = false; pad.classList.remove('toque'); });
+  })();
+
+  /* ---------- números ---------- */
+
+  (() => {
+    const caja = $('#teclas-num');
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'borrar', '0', 'ok'].forEach((k) => {
+      const b = document.createElement('button');
+      b.className = 'b';
+      b.textContent = k === 'borrar' ? '⌫' : k === 'ok' ? 'OK' : k;
+      b.addEventListener('click', () => tecla(k));
+      caja.appendChild(b);
+    });
+    $('#ver-numeros').addEventListener('click', () => { $('#numeros').hidden = false; });
+    $('#cerrar-numeros').addEventListener('click', () => { $('#numeros').hidden = true; });
+    $('#numeros').addEventListener('click', (e) => { if (e.target.id === 'numeros') $('#numeros').hidden = true; });
+  })();
+
+  /* ---------- teclado: lo que se escribe aparece al tiro en la tele ---------- */
+
+  const caja = $('#texto');
+  let enTele = [];   // lo que creemos que dice el campo de la tele, letra por letra
+
+  // Una "letra" es lo que borra una tecla ⌫ en la tele: un emoji compuesto o una bandera cuentan como una.
+  const segmentador = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('es', { granularity: 'grapheme' }) : null;
+  const letras = (s) => (segmentador ? Array.from(segmentador.segment(s), (x) => x.segment) : Array.from(s));
+
+  /** Lleva el campo de la tele de lo que tiene a "nuevo": borra desde donde difieren y escribe el resto. */
+  function sincronizar(nuevo) {
+    const n = letras(nuevo);
+    let i = 0;
+    while (i < enTele.length && i < n.length && enTele[i] === n[i]) i++;
+    const borrar = enTele.length - i;
+    if (borrar > 0) enviar({ t: 'borrar', n: borrar });
+    const agregar = n.slice(i).join('');
+    if (agregar) enviar({ t: 'texto', v: agregar });
+    enTele = n;
+  }
+
+  caja.addEventListener('input', () => {
+    sincronizar(caja.value);
+    pintarSugerencias();
+  });
+
+  caja.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      listo();
+    }
+  });
+
+  function listo() {
+    vibrar();
+    enviar({ t: 'listo', v: caja.value });
+  }
+
+  $('#t-enter').addEventListener('click', listo);
+
+  // ⌫: borra lo último que escribiste; si no escribiste nada, borra lo que ya tenía el campo de la tele.
+  (() => {
+    const b = $('#t-borrar');
+    let espera = 0;
+    let repite = 0;
+    const uno = () => {
+      vibrar();
+      if (enTele.length) {
+        const l = letras(caja.value);
+        l.pop();
+        caja.value = l.join('');
+        sincronizar(caja.value);
+        pintarSugerencias();
+      } else {
+        enviar({ t: 'tecla', k: 'borrar' });
+      }
+    };
+    const soltar = () => {
+      clearTimeout(espera);
+      clearInterval(repite);
+      b.classList.remove('apretado');
+    };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      b.classList.add('apretado');
+      uno();
+      espera = setTimeout(() => { repite = setInterval(uno, 110); }, 420);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => b.addEventListener(ev, soltar));
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  })();
+  $('#t-limpiar').addEventListener('click', () => {
+    caja.value = '';
+    sincronizar('');
+    pintarSugerencias();
+    caja.focus();
+  });
+  $('#t-guardar').addEventListener('click', () => {
+    if (!caja.value.trim()) { aviso('Escribe algo para guardarlo.'); return; }
+    enviar({ t: 'texto-guardar', v: caja.value });
+  });
+  $('#t-olvidar').addEventListener('click', () => {
+    if (confirm('¿Borrar el historial de lo escrito?')) enviar({ t: 'historial-borrar' });
+  });
+
+  function usar(texto) {
+    vibrar();
+    caja.value = texto;
+    sincronizar(texto);
+    pintarSugerencias();
+  }
+
+  function pintarSugerencias() {
+    const q = caja.value.trim().toLowerCase();
+    const vistos = new Set();
+    const lista = [];
+    textos.forEach((t) => { if (!vistos.has(t.v)) { vistos.add(t.v); lista.push({ v: t.v, guardado: true }); } });
+    historial.forEach((h) => { if (!vistos.has(h)) { vistos.add(h); lista.push({ v: h, guardado: false }); } });
+    const filtrada = lista.filter((x) => !q || (x.v.toLowerCase().includes(q) && x.v.toLowerCase() !== q)).slice(0, 12);
+    const el = $('#sugerencias');
+    el.innerHTML = '';
+    filtrada.forEach((x) => {
+      const b = document.createElement('button');
+      b.className = 'chip' + (x.guardado ? ' guardado' : '');
+      b.textContent = x.v;
+      b.addEventListener('click', () => usar(x.v));
+      el.appendChild(b);
+    });
+  }
+
+  function pintarGuardados() {
+    const ul = $('#guardados');
+    ul.innerHTML = '';
+    textos.forEach((t) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span>${esc(t.v)}</span><button class="mini primario">Escribir</button><button class="mini">Borrar</button>`;
+      const [escribir, borrar] = li.querySelectorAll('button');
+      escribir.addEventListener('click', () => usar(t.v));
+      borrar.addEventListener('click', () => enviar({ t: 'texto-borrar', id: t.id }));
+      ul.appendChild(li);
+    });
+  }
+
+  /* ---------- apps y enlaces ---------- */
+
+  function nombreApp(pkg) {
+    const a = apps.find((x) => x.pkg === pkg);
+    return a ? a.label : pkg;
+  }
+
+  function pintarApps() {
+    const el = $('#apps');
+    el.innerHTML = '';
+    apps.forEach((a) => {
+      const b = document.createElement('button');
+      b.className = 'app';
+      const letra = document.createElement('span');
+      letra.className = 'letra';
+      letra.textContent = (a.label || '?').charAt(0).toUpperCase();
+      if (!DEMO) {
+        const img = new Image();
+        img.alt = '';
+        img.onload = () => letra.replaceWith(img);
+        img.src = `/icono/${encodeURIComponent(a.pkg)}?t=${encodeURIComponent(token)}`;
+      }
+      const nombre = document.createElement('span');
+      nombre.textContent = a.label;
+      b.appendChild(letra);
+      b.appendChild(nombre);
+      b.addEventListener('click', () => { vibrar(); enviar({ t: 'app', pkg: a.pkg }); });
+      el.appendChild(b);
+    });
+    const sel = $('#pf-app');
+    const antes = sel.value;
+    sel.innerHTML = '<option value="">App (opcional)</option>' +
+      apps.map((a) => `<option value="${esc(a.pkg)}">${esc(a.label)}</option>`).join('');
+    sel.value = antes || (apps.find((a) => a.pkg === 'com.netflix.ninja') ? 'com.netflix.ninja' : '');
+  }
+
+  $('#f-enlace').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = $('#enlace').value.trim();
+    if (!url) return;
+    enviar({ t: 'enlace', url });
+  });
+
+  /* ---------- perfiles con código ---------- */
+
+  function pintarPerfiles() {
+    const ul = $('#perfiles');
+    ul.innerHTML = '';
+    perfiles.forEach((p) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span>${esc(p.nombre)}<small>${esc(p.app ? nombreApp(p.app) : 'Cualquier app')} · ${'•'.repeat(p.largo || 4)}</small></span>` +
+        '<button class="mini primario">Escribir código</button><button class="mini">Borrar</button>';
+      const [usarB, borrar] = li.querySelectorAll('button');
+      usarB.addEventListener('click', () => { vibrar(); enviar({ t: 'perfil-usar', id: p.id }); });
+      borrar.addEventListener('click', () => {
+        if (confirm(`¿Borrar el perfil “${p.nombre}”?`)) enviar({ t: 'perfil-borrar', id: p.id });
+      });
+      ul.appendChild(li);
+    });
+  }
+
+  $('#f-perfil').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nombre = $('#pf-nombre').value.trim();
+    const pin = $('#pf-pin').value.trim();
+    if (!nombre) { aviso('Ponle un nombre al perfil.'); return; }
+    if (!/^\d{4,8}$/.test(pin)) { aviso('El código son de 4 a 8 números.'); return; }
+    if (enviar({ t: 'perfil-guardar', nombre, app: $('#pf-app').value, pin })) {
+      $('#pf-nombre').value = '';
+      $('#pf-pin').value = '';
+    }
+  });
+
+  /* ---------- ajustes ---------- */
+
+  const VINCULO = {
+    vinculado: ['ok', 'Vinculado', 'Las flechas, los números y el teclado funcionan en todas las apps.'],
+    'sin-vincular': ['', 'Sin vincular', 'Vincula una vez para manejar Netflix, YouTube y las demás apps con flechas, números y teclado.'],
+    esperando: ['', 'Escribe el código', 'En la tele apareció un código de 6 caracteres. Escríbelo aquí.'],
+    conectando: ['', 'Conectando…', 'Umbral TV se está conectando con el control remoto de la tele.'],
+    'no-disponible': ['', 'No disponible', 'Esta tele no tiene el control remoto de Google. Igual puedes abrir apps, manejar volumen y reproducción, y moverte por Umbral TV.'],
+  };
+
+  function pintarVinculo() {
+    const [clase, titulo, texto] = VINCULO[estado.avanzado] || VINCULO.conectando;
+    const el = $('#vinculo');
+    const firma = estado.avanzado;
+    if (el.dataset.firma === firma) return;
+    el.dataset.firma = firma;
+    let html = `<div class="estado-v ${clase}">${titulo}</div><div class="texto-v">${texto}</div>`;
+    if (firma === 'sin-vincular') html += '<button class="b primario" id="vincular">Vincular</button>';
+    if (firma === 'esperando') {
+      html += '<input id="codigo" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="A1B2C3">' +
+        '<button class="b primario" id="confirmar">Confirmar</button><button class="b" id="vincular">Pedir otro código</button>';
+    }
+    el.innerHTML = html;
+    const v = $('#vincular');
+    if (v) v.addEventListener('click', () => { vibrar(); enviar({ t: 'vincular' }); });
+    const c = $('#confirmar');
+    if (c) {
+      const mandar = () => enviar({ t: 'codigo', v: $('#codigo').value });
+      c.addEventListener('click', mandar);
+      $('#codigo').addEventListener('keydown', (e) => { if (e.key === 'Enter') mandar(); });
+      setTimeout(() => $('#codigo').focus(), 50);
+    }
+  }
+
+  function pintarAjustes() {
+    const c = ajustes.ciudad ? `${ajustes.ciudad}${ajustes.ciudadAuto ? ' (según la zona horaria de la tele)' : ''}` : 'sin elegir';
+    $('#ciudad-actual').textContent = `Ciudad: ${c}`;
+    const min = String(ajustes.afk != null ? ajustes.afk : 5);
+    const sel = $('#afk');
+    if (!Array.from(sel.options).some((o) => o.value === min)) {
+      const o = document.createElement('option');
+      o.value = min;
+      o.textContent = `${min} minutos`;
+      sel.appendChild(o);
+    }
+    sel.value = min;
+  }
+
+  function pintarCiudades(lista) {
+    const ul = $('#ciudades');
+    ul.innerHTML = '';
+    if (!lista.length) { aviso('No encontré esa ciudad.'); return; }
+    lista.forEach((c) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span>${esc(c.nombre)}<small>${esc(c.detalle || '')}</small></span><button class="mini primario">Elegir</button>`;
+      li.querySelector('button').addEventListener('click', () => {
+        enviar({ t: 'ciudad', nombre: c.nombre, lat: c.lat, lon: c.lon });
+        ul.innerHTML = '';
+        $('#ciudad').value = '';
+        aviso(`Clima de ${c.nombre}: listo en unos segundos.`);
+      });
+      ul.appendChild(li);
+    });
+  }
+
+  $('#f-ciudad').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = $('#ciudad').value.trim();
+    if (q.length >= 2) enviar({ t: 'ciudad-buscar', q });
+  });
+  $('#afk').addEventListener('change', () => enviar({ t: 'afk', min: Number($('#afk').value) }));
+  $('#afk-ahora').addEventListener('click', () => { vibrar(); enviar({ t: 'afk-ahora' }); });
+  $('#abrir-umbral').addEventListener('click', () => { vibrar(); enviar({ t: 'umbral' }); });
+  $('#bloquear').addEventListener('click', () => {
+    if (confirm('¿Bloquear la tele? Para volver a usarla hay que escribir el PIN.')) enviar({ t: 'bloquear' });
+  });
+
+  /* ---------- avisos ---------- */
+
+  let tAviso = 0;
+  function aviso(texto) {
+    const t = $('#toast');
+    t.textContent = texto;
+    t.hidden = false;
+    clearTimeout(tAviso);
+    tAviso = setTimeout(() => { t.hidden = true; }, 3600);
+  }
+
+  /* ---------- tele simulada (solo al abrir el archivo en un navegador) ---------- */
+
+  function teleDeMentira() {
+    const q = new URLSearchParams(location.search);
+    const s = {
+      readyState: 0,
+      send(texto) {
+        const m = JSON.parse(texto);
+        if (m.t === 'vincular') setTimeout(() => this.emitir({ t: 'estado', ...est, avanzado: 'esperando' }), 400);
+        if (m.t === 'codigo') setTimeout(() => this.emitir({ t: 'aviso', v: '¡Listo! El control avanzado quedó vinculado.' }), 300);
+        if (m.t === 'ciudad-buscar') {
+          setTimeout(() => this.emitir({ t: 'ciudades', lista: [
+            { nombre: 'Santiago', detalle: 'Región Metropolitana, Chile', lat: -33.45, lon: -70.65 },
+            { nombre: 'Santiago de Compostela', detalle: 'Galicia, España', lat: 42.88, lon: -8.54 },
+          ] }), 300);
+        }
+      },
+      emitir(m) { if (this.onmessage) this.onmessage({ data: JSON.stringify(m) }); },
+    };
+    const est = {
+      nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'vinculado',
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.3.0', conectados: 1,
+    };
+    setTimeout(() => {
+      s.readyState = 1;
+      s.onopen();
+      s.emitir({ t: 'estado', ...est });
+      s.emitir({ t: 'ajustes', afk: 5, ciudad: 'Santiago', ciudadAuto: true });
+      s.emitir({ t: 'apps', lista: [
+        { pkg: 'com.netflix.ninja', label: 'Netflix' }, { pkg: 'com.google.android.youtube.tv', label: 'YouTube' },
+        { pkg: 'com.crunchyroll.crunchyroid', label: 'Crunchyroll' }, { pkg: 'com.wbd.stream', label: 'Max' },
+        { pkg: 'com.mediatek.wwtv.tvcenter', label: 'TV' }, { pkg: 'com.android.vending', label: 'Google Play Store' },
+      ] });
+      s.emitir({ t: 'perfiles', lista: [{ id: '1', nombre: 'Netflix · Papá', app: 'com.netflix.ninja', largo: 4 }] });
+      s.emitir({ t: 'textos', lista: [{ id: 'a', v: 'correo@ejemplo.cl' }], historial: ['lofi para estudiar', 'the bear', 'resumen de la fecha'] });
+      const tab = q.get('tab');
+      if (tab) irA(tab);
+    }, 150);
+    return s;
+  }
+
+  conectar();
+})();

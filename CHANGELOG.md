@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.3.0
+
+- Ahora se llama **Umbral TV**, con ícono nuevo en la app, el banner y la lista de apps de la tele.
+- Diseño nuevo: fondo azul con luces, tarjetas de vidrio y letras nuevas.
+- **Control desde el celular**, Android o iPhone: en *Sistema › Control remoto* escanea el código QR. Trae cruz y touchpad, teclado que escribe al instante en la tele con sugerencias, apps, enlaces, volumen y reproducción.
+- Para usar el celular dentro de Netflix, YouTube y las demás apps, se vincula una sola vez con el código que muestra la tele.
+- **Perfiles con código**: guarda el PIN de un perfil, por ejemplo de Netflix, y la tele lo escribe sola. Queda cifrado en la tele.
+- **Modo AFK**: después de unos minutos sin uso muestra paisajes, el clima con el pronóstico, hasta qué hora va a llover (aprox.) y frases motivadoras. También funciona como protector de pantalla de la tele: `instalar.bat` lo deja elegido, o elígelo en *Preferencias del dispositivo › Protector de pantalla*.
+- Busca versiones nuevas cada 2 minutos y se instala sola cuando estás en el menú.
+
 ## 0.2.1
 
 - Al salir de Netflix u otra app ya no queda el inicio antiguo de Android TV: siempre vuelve Umbral.

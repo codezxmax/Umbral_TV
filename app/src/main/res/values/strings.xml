@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Umbral</string>
-    <string name="servicio_descripcion">Muestra el inicio de sesión de Umbral al prender el TV y hace que el botón Inicio del control abra Umbral.</string>
+    <string name="app_name">Umbral TV</string>
+    <string name="servicio_descripcion">Muestra el inicio de sesión de Umbral TV al prender la tele, hace que el botón Inicio del control abra Umbral TV y permite manejar la tele desde el celular.</string>
 </resources>

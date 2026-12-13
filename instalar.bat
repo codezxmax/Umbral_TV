@@ -1,20 +1,20 @@
 @echo off
 setlocal EnableDelayedExpansion
-title Instalar Umbral en la tele
+title Instalar Umbral TV en la tele
 cd /d "%~dp0"
 
 set "PKG=com.codezxmax.umbral"
 set "SVC=%PKG%/%PKG%.UmbralService"
 set "APK=%~dp0umbral.apk"
-set "APKURL=https://github.com/codezxmax/Umbral/releases/latest/download/umbral.apk"
+set "APKURL=https://github.com/codezxmax/Umbral_TV/releases/latest/download/umbral.apk"
 set "PT=%~dp0platform-tools"
 set "PTZIP=%TEMP%\platform-tools-umbral.zip"
 set "PTURL=https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
 set "TMPF=%TEMP%\umbral-adb.txt"
 
-rem ---------- Umbral: el umbral.apk de esta carpeta, o la ultima version publicada ----------
+rem ---------- Umbral TV: el umbral.apk de esta carpeta, o la ultima version publicada ----------
 if exist "%APK%" goto :apk_listo
-echo Descargando la ultima version de Umbral...
+echo Descargando la ultima version de Umbral TV...
 curl.exe -fsSL -o "%APK%" "%APKURL%" 2>nul
 if not exist "%APK%" powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing -Uri '%APKURL%' -OutFile '%APK%'"
 if exist "%APK%" goto :apk_listo
@@ -75,13 +75,13 @@ goto :conectar
 
 :conectado
 echo.
-echo Instalando Umbral...
+echo Instalando Umbral TV...
 "%ADB%" -s %DEV% install -r "%APK%" > "%TMPF%" 2>&1
 type "%TMPF%"
 findstr /c:"INSTALL_FAILED_UPDATE_INCOMPATIBLE" "%TMPF%" >nul
 if errorlevel 1 goto :revisar_instalacion
 echo.
-echo En la tele hay un Umbral firmado con otra llave. Lo desinstalo y lo instalo de nuevo.
+echo En la tele hay un Umbral TV firmado con otra llave. Lo desinstalo y lo instalo de nuevo.
 echo El PIN vuelve a 1234.
 "%ADB%" -s %DEV% uninstall %PKG% >nul 2>nul
 "%ADB%" -s %DEV% install -r "%APK%" > "%TMPF%" 2>&1
@@ -90,7 +90,7 @@ type "%TMPF%"
 findstr /c:"Success" "%TMPF%" >nul
 if errorlevel 1 goto :fallo_instalar
 
-rem Activa el servicio de Umbral sin borrar otros servicios de accesibilidad que ya existan
+rem Activa el servicio de Umbral TV sin borrar otros servicios de accesibilidad que ya existan
 "%ADB%" -s %DEV% shell settings get secure enabled_accessibility_services > "%TMPF%" 2>nul
 set "CUR="
 for /f "usebackq delims=" %%a in ("%TMPF%") do if not defined CUR set "CUR=%%a"
@@ -104,10 +104,15 @@ if not defined CUR (
 "%ADB%" -s %DEV% shell settings put secure enabled_accessibility_services '!NEW!'
 "%ADB%" -s %DEV% shell settings put secure accessibility_enabled 1
 
-rem Permite que Umbral instale sus propias actualizaciones (Android igual pide confirmarlas)
+rem Permite que Umbral TV instale sus propias actualizaciones
 "%ADB%" -s %DEV% shell appops set %PKG% REQUEST_INSTALL_PACKAGES allow >nul 2>nul
 
-rem ---------- Umbral como inicio de la tele ----------
+rem Modo AFK como protector de pantalla de la tele (se cambia en Preferencias del dispositivo > Protector de pantalla)
+"%ADB%" -s %DEV% shell settings put secure screensaver_components %PKG%/.ProtectorPantalla >nul 2>nul
+"%ADB%" -s %DEV% shell settings put secure screensaver_enabled 1 >nul 2>nul
+"%ADB%" -s %DEV% shell settings put secure screensaver_activate_on_sleep 1 >nul 2>nul
+
+rem ---------- Umbral TV como inicio de la tele ----------
 rem set-home-activity sirve hasta Android 9; desde Android 10 el inicio se elige con "role".
 "%ADB%" -s %DEV% shell cmd package set-home-activity %PKG%/.MainActivity >nul 2>nul
 "%ADB%" -s %DEV% shell cmd role add-role-holder android.app.role.HOME %PKG% >nul 2>nul
@@ -116,7 +121,7 @@ if "!INICIO!"=="si" goto :inicio_listo
 
 echo.
 echo Android TV todavia puede volver a su inicio antiguo, por ejemplo al salir de Netflix.
-echo Para que siempre aparezca Umbral puedo desactivar ese inicio. Se puede revertir cuando quieras.
+echo Para que siempre aparezca Umbral TV puedo desactivar ese inicio. Se puede revertir cuando quieras.
 :preguntar_inicio
 set "RESP="
 set /p "RESP=Desactivar el inicio antiguo de Android TV? (S/N): "
@@ -129,10 +134,10 @@ for %%L in (com.google.android.tvlauncher com.google.android.leanbacklauncher) d
 "%ADB%" -s %DEV% shell cmd role add-role-holder android.app.role.HOME %PKG% >nul 2>nul
 call :es_inicio
 if "!INICIO!"=="si" (
-  echo Listo: el inicio antiguo quedo desactivado y Umbral es el inicio de la tele.
+  echo Listo: el inicio antiguo quedo desactivado y Umbral TV es el inicio de la tele.
   echo Para reactivarlo: adb shell pm enable com.google.android.tvlauncher
 ) else (
-  echo No pude dejar a Umbral como inicio. Igual vuelve a Umbral gracias a su servicio.
+  echo No pude dejar a Umbral TV como inicio. Igual vuelve a Umbral TV gracias a su servicio.
 )
 
 :inicio_listo
@@ -144,9 +149,10 @@ if "!INICIO!"=="si" (
 del "%TMPF%" >nul 2>nul
 
 echo.
-echo Listo: Umbral quedo instalado y abierto en la tele.
+echo Listo: Umbral TV quedo instalado y abierto en la tele.
 echo Si es la primera vez, el PIN es 1234. Cambialo en Sistema ^> Cambiar PIN.
-echo Las versiones nuevas te van a aparecer como aviso en el menu de Umbral.
+echo Control desde el celular: en Sistema ^> Control remoto escanea el codigo QR.
+echo Umbral TV se actualiza solo: revisa cada 2 minutos si hay una version nueva.
 pause
 exit /b 0
 
@@ -160,7 +166,7 @@ echo No se pudo instalar. Revisa que la depuracion siga activa y vuelve a abrir 
 pause
 exit /b 1
 
-rem ---------- Deja INICIO=si si Android abre Umbral al ir al inicio ----------
+rem ---------- Deja INICIO=si si Android abre Umbral TV al ir al inicio ----------
 :es_inicio
 set "INICIO=no"
 "%ADB%" -s %DEV% shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME > "%TMPF%" 2>nul

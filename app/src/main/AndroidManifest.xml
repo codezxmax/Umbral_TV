@@ -76,6 +76,18 @@
                 android:resource="@xml/umbral_accessibility" />
         </service>
 
+        <!-- Modo AFK como protector de pantalla de Android -->
+        <service
+            android:name=".ProtectorPantalla"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".UpdateReceiver"
             android:exported="false" />

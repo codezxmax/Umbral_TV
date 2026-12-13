@@ -1,0 +1,541 @@
+package com.codezxmax.umbral;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Control desde el celular. Corre dentro del servicio de Umbral TV, así funciona aunque se esté
+ * viendo otra app. Cada botón del celular se resuelve así:
+ *  1. con el control avanzado vinculado (ControlTV), la tecla llega a cualquier app;
+ *  2. si no, lo que Android permite sin vincular: atrás, inicio, reproducción, volumen, abrir apps y
+ *     enlaces, y las flechas dentro de Umbral TV (y en cualquier app desde Android 13).
+ */
+final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
+
+    static final int PUERTO = 8642;
+
+    private static volatile Acciones activa;
+
+    static Acciones activa() {
+        return activa;
+    }
+
+    private static final Map<String, Integer> TECLAS = new HashMap<>();
+
+    static {
+        TECLAS.put("arriba", KeyEvent.KEYCODE_DPAD_UP);
+        TECLAS.put("abajo", KeyEvent.KEYCODE_DPAD_DOWN);
+        TECLAS.put("izquierda", KeyEvent.KEYCODE_DPAD_LEFT);
+        TECLAS.put("derecha", KeyEvent.KEYCODE_DPAD_RIGHT);
+        TECLAS.put("ok", KeyEvent.KEYCODE_DPAD_CENTER);
+        TECLAS.put("atras", KeyEvent.KEYCODE_BACK);
+        TECLAS.put("inicio", KeyEvent.KEYCODE_HOME);
+        TECLAS.put("menu", KeyEvent.KEYCODE_MENU);
+        TECLAS.put("play", KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+        TECLAS.put("anterior", KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+        TECLAS.put("siguiente", KeyEvent.KEYCODE_MEDIA_NEXT);
+        TECLAS.put("retroceder", KeyEvent.KEYCODE_MEDIA_REWIND);
+        TECLAS.put("adelantar", KeyEvent.KEYCODE_MEDIA_FAST_FORWARD);
+        TECLAS.put("detener", KeyEvent.KEYCODE_MEDIA_STOP);
+        TECLAS.put("vol+", KeyEvent.KEYCODE_VOLUME_UP);
+        TECLAS.put("vol-", KeyEvent.KEYCODE_VOLUME_DOWN);
+        TECLAS.put("silencio", KeyEvent.KEYCODE_VOLUME_MUTE);
+        TECLAS.put("power", KeyEvent.KEYCODE_POWER);
+        TECLAS.put("buscar", KeyEvent.KEYCODE_SEARCH);
+        TECLAS.put("borrar", KeyEvent.KEYCODE_DEL);
+        TECLAS.put("enter", KeyEvent.KEYCODE_ENTER);
+        TECLAS.put("ajustes", KeyEvent.KEYCODE_SETTINGS);
+        TECLAS.put("entrada", KeyEvent.KEYCODE_TV_INPUT);
+        TECLAS.put("guia", KeyEvent.KEYCODE_GUIDE);
+        TECLAS.put("info", KeyEvent.KEYCODE_INFO);
+        TECLAS.put("canal+", KeyEvent.KEYCODE_CHANNEL_UP);
+        TECLAS.put("canal-", KeyEvent.KEYCODE_CHANNEL_DOWN);
+        TECLAS.put("subtitulos", KeyEvent.KEYCODE_CAPTIONS);
+        for (int i = 0; i <= 9; i++) TECLAS.put(String.valueOf(i), KeyEvent.KEYCODE_0 + i);
+    }
+
+    private final UmbralService servicio;
+    private final Context app;
+    private ServidorRemoto servidor;
+    private ControlTV control;
+    private volatile String enPantalla = "";
+
+    Acciones(UmbralService servicio) {
+        this.servicio = servicio;
+        this.app = servicio.getApplicationContext();
+    }
+
+    void iniciar() {
+        servidor = new ServidorRemoto(ruta -> Recursos.archivoControl(app, ruta), this, () -> Store.tokenRemoto(app));
+        try {
+            servidor.iniciar(PUERTO);
+        } catch (IOException e) {
+            servidor = null;
+        }
+        control = new ControlTV(new File(app.getFilesDir(), "control-tv"), "Umbral TV", Acciones::hosts, this);
+        control.iniciar();
+        activa = this;
+    }
+
+    void detener() {
+        if (activa == this) activa = null;
+        if (servidor != null) servidor.detener();
+        if (control != null) control.detener();
+    }
+
+    private static List<String> hosts() {
+        List<String> l = new ArrayList<>();
+        l.add("127.0.0.1");
+        String ip = Red.ipLocal();
+        if (ip != null) l.add(ip);
+        return l;
+    }
+
+    /* ---------- lo que muestra la tele en "Control remoto" ---------- */
+
+    String infoParaTele() {
+        JSONObject o = new JSONObject();
+        try {
+            String ip = Red.ipLocal();
+            if (servidor == null || servidor.puerto() < 0) {
+                o.put("error", "No se pudo abrir el control remoto en esta tele.");
+            } else if (ip == null) {
+                o.put("error", "La tele no está conectada a una red. Conéctala al wifi de la casa.");
+            } else {
+                o.put("url", "http://" + ip + ":" + servidor.puerto() + "/#t=" + Store.tokenRemoto(app));
+                o.put("conectados", servidor.conectados());
+                o.put("avanzado", avanzado());
+            }
+        } catch (JSONException ignorado) {
+            // no pasa
+        }
+        return o.toString();
+    }
+
+    void nuevoToken() {
+        Store.nuevoTokenRemoto(app);
+        if (servidor != null) servidor.cerrarTodas();
+    }
+
+    /** El servicio avisa qué app quedó en pantalla. */
+    void enPantalla(String paquete) {
+        if (paquete == null || paquete.equals(enPantalla)) return;
+        enPantalla = paquete;
+        difundir(estado());
+    }
+
+    /* ---------- servidor ---------- */
+
+    @Override
+    public void abierta(ServidorRemoto.Sesion s) {
+        s.enviar(estado());
+        s.enviar(ajustes());
+        s.enviar(apps());
+        s.enviar(perfiles());
+        s.enviar(textos());
+        difundir(estado());
+    }
+
+    @Override
+    public void cerrada(ServidorRemoto.Sesion s) {
+        difundir(estado());
+    }
+
+    @Override
+    public byte[] icono(String paquete) {
+        return Apps.image(app, paquete, false);
+    }
+
+    @Override
+    public void mensaje(ServidorRemoto.Sesion s, String texto) {
+        JSONObject m;
+        try {
+            m = new JSONObject(texto);
+        } catch (JSONException e) {
+            return;
+        }
+        String t = m.optString("t");
+        if (!t.equals("ping")) MainActivity.ejecutar("umbral.actividad()");
+        switch (t) {
+            case "ping":
+                s.enviar("{\"t\":\"pong\"}");
+                break;
+            case "tecla":
+                tecla(s, m.optString("k"));
+                break;
+            case "texto":
+                escribir(s, m.optString("v"));
+                break;
+            case "borrar":
+                borrar(s, m.optInt("n", 1));
+                break;
+            case "listo":
+                Perfiles.recordar(app, m.optString("v"));
+                tecla(s, "enter");
+                s.enviar(textos());
+                break;
+            case "app":
+                abrirApp(s, m.optString("pkg"));
+                break;
+            case "enlace":
+                abrirEnlace(s, m.optString("url"));
+                break;
+            case "vincular":
+                vincular(s);
+                break;
+            case "codigo":
+                codigo(s, m.optString("v"));
+                break;
+            case "perfil-guardar":
+                aviso(s, siError(Perfiles.guardar(app, m.optString("nombre"), m.optString("app"), m.optString("pin")),
+                        "Perfil guardado. El código queda solo en la tele."));
+                difundir(perfiles());
+                break;
+            case "perfil-borrar":
+                Perfiles.borrar(app, m.optString("id"));
+                difundir(perfiles());
+                break;
+            case "perfil-usar":
+                usarPerfil(s, m.optString("id"));
+                break;
+            case "texto-guardar":
+                aviso(s, siError(Perfiles.guardarTexto(app, m.optString("v")), "Texto guardado."));
+                difundir(textos());
+                break;
+            case "texto-borrar":
+                Perfiles.borrarTexto(app, m.optString("id"));
+                difundir(textos());
+                break;
+            case "historial-borrar":
+                Perfiles.olvidarHistorial(app);
+                difundir(textos());
+                break;
+            case "ciudad-buscar":
+                buscarCiudad(s, m.optString("q"));
+                break;
+            case "ciudad":
+                Clima.elegir(app, m.optString("nombre"), m.optDouble("lat"), m.optDouble("lon"), () -> {
+                    MainActivity.ejecutar("umbral.climaCambio()");
+                    difundir(ajustes());
+                });
+                difundir(ajustes());
+                break;
+            case "afk":
+                Store.setAfkMinutos(app, m.optInt("min", 5));
+                MainActivity.ejecutar("umbral.sync()");
+                difundir(ajustes());
+                break;
+            case "afk-ahora":
+                servicio.mostrarAfk();
+                break;
+            case "bloquear":
+                Store.lock(app);
+                servicio.mostrarBloqueo();
+                difundir(estado());
+                break;
+            case "umbral":
+                servicio.irAlInicio();
+                break;
+            default:
+                break;
+        }
+    }
+
+    /* ---------- teclas ---------- */
+
+    private void tecla(ServidorRemoto.Sesion s, String k) {
+        Integer codigo = TECLAS.get(k);
+        if (codigo == null) return;
+        if (control.conectado() && control.tecla(codigo)) return;
+
+        AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        switch (k) {
+            case "atras":
+                servicio.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                return;
+            case "inicio":
+                servicio.irAlInicio();
+                return;
+            case "play":
+            case "anterior":
+            case "siguiente":
+            case "retroceder":
+            case "adelantar":
+            case "detener":
+                long t = SystemClock.uptimeMillis();
+                audio.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, codigo, 0));
+                audio.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, codigo, 0));
+                return;
+            case "vol+":
+            case "vol-":
+            case "silencio":
+                int dir = k.equals("vol+") ? AudioManager.ADJUST_RAISE
+                        : k.equals("vol-") ? AudioManager.ADJUST_LOWER : AudioManager.ADJUST_TOGGLE_MUTE;
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI);
+                return;
+            default:
+                break;
+        }
+        // Flechas, OK y números: dentro de Umbral TV siempre; en otras apps desde Android 13.
+        if (MainActivity.tecla(codigo)) return;
+        if (Build.VERSION.SDK_INT >= 33) {
+            int accion = -1;
+            if (codigo == KeyEvent.KEYCODE_DPAD_UP) accion = AccessibilityService.GLOBAL_ACTION_DPAD_UP;
+            else if (codigo == KeyEvent.KEYCODE_DPAD_DOWN) accion = AccessibilityService.GLOBAL_ACTION_DPAD_DOWN;
+            else if (codigo == KeyEvent.KEYCODE_DPAD_LEFT) accion = AccessibilityService.GLOBAL_ACTION_DPAD_LEFT;
+            else if (codigo == KeyEvent.KEYCODE_DPAD_RIGHT) accion = AccessibilityService.GLOBAL_ACTION_DPAD_RIGHT;
+            else if (codigo == KeyEvent.KEYCODE_DPAD_CENTER) accion = AccessibilityService.GLOBAL_ACTION_DPAD_CENTER;
+            if (accion != -1 && servicio.performGlobalAction(accion)) return;
+        }
+        aviso(s, "Para usar esa tecla dentro de otras apps, vincula el control avanzado en Ajustes.");
+    }
+
+    private void escribir(ServidorRemoto.Sesion s, String v) {
+        if (v == null || v.isEmpty()) return;
+        if (!control.conectado()) {
+            aviso(s, "Para escribir en la tele, vincula el control avanzado en Ajustes.");
+            return;
+        }
+        if (!control.texto(v)) aviso(s, "La tele no recibió el texto. Revisa que haya un campo para escribir.");
+    }
+
+    private void borrar(ServidorRemoto.Sesion s, int n) {
+        if (!control.conectado()) {
+            aviso(s, "Para borrar en la tele, vincula el control avanzado en Ajustes.");
+            return;
+        }
+        int veces = Math.max(1, Math.min(300, n));
+        for (int i = 0; i < veces; i++) control.tecla(KeyEvent.KEYCODE_DEL);
+    }
+
+    private void usarPerfil(ServidorRemoto.Sesion s, String id) {
+        if (Store.isLocked(app)) {
+            aviso(s, "La tele está bloqueada: escribe primero el PIN de Umbral TV.");
+            return;
+        }
+        if (!control.conectado()) {
+            aviso(s, "Para escribir el código del perfil, vincula el control avanzado en Ajustes.");
+            return;
+        }
+        String pin = Perfiles.pin(app, id);
+        if (pin == null) {
+            aviso(s, "No se pudo leer el código de ese perfil. Bórralo y guárdalo de nuevo.");
+            return;
+        }
+        for (int i = 0; i < pin.length(); i++) {
+            control.tecla(KeyEvent.KEYCODE_0 + (pin.charAt(i) - '0'));
+            SystemClock.sleep(160);
+        }
+        aviso(s, "Código escrito en la tele.");
+    }
+
+    /* ---------- apps y enlaces ---------- */
+
+    private void abrirApp(ServidorRemoto.Sesion s, String paquete) {
+        if (Store.isLocked(app)) {
+            aviso(s, "La tele está bloqueada: escribe primero el PIN de Umbral TV.");
+            return;
+        }
+        PackageManager pm = app.getPackageManager();
+        Intent i = pm.getLeanbackLaunchIntentForPackage(paquete);
+        if (i == null) i = pm.getLaunchIntentForPackage(paquete);
+        if (i == null) {
+            aviso(s, "Esa app no está instalada en la tele.");
+            return;
+        }
+        if (!iniciar(i)) aviso(s, "No se pudo abrir la app.");
+    }
+
+    private void abrirEnlace(ServidorRemoto.Sesion s, String url) {
+        if (Store.isLocked(app)) {
+            aviso(s, "La tele está bloqueada: escribe primero el PIN de Umbral TV.");
+            return;
+        }
+        String u = url == null ? "" : url.trim();
+        if (!u.matches("(?i)https?://\\S+")) {
+            aviso(s, "Pega un enlace que empiece con http:// o https://");
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+        String l = u.toLowerCase(Locale.ROOT);
+        if (l.contains("youtube.com/") || l.contains("youtu.be/")) {
+            Intent yt = new Intent(i).setPackage("com.google.android.youtube.tv");
+            if (iniciar(yt)) {
+                aviso(s, "Abriendo en YouTube…");
+                return;
+            }
+        }
+        if (iniciar(i)) {
+            aviso(s, "Abriendo en la tele…");
+        } else if (control.conectado() && control.abrirEnlace(u)) {
+            aviso(s, "Abriendo en la tele…");
+        } else {
+            aviso(s, "Ninguna app de la tele puede abrir ese enlace.");
+        }
+    }
+
+    private boolean iniciar(Intent i) {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            app.startActivity(i);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /* ---------- vinculación ---------- */
+
+    private void vincular(ServidorRemoto.Sesion s) {
+        if (control.estado() == ControlTV.Estado.CONECTADO) {
+            aviso(s, "El control avanzado ya está vinculado.");
+            return;
+        }
+        control.vincular();
+        aviso(s, "Mira la tele: en unos segundos aparece un código de 6 caracteres.");
+    }
+
+    private void codigo(ServidorRemoto.Sesion s, String v) {
+        String error = control.codigo(v);
+        aviso(s, error != null ? error : "¡Listo! El control avanzado quedó vinculado.");
+        difundir(estado());
+    }
+
+    @Override
+    public void estado(ControlTV.Estado e) {
+        difundir(estado());
+    }
+
+    @Override
+    public void app(String paquete) {
+        // La tele avisa qué app tiene el teclado; para la pantalla ya está el servicio.
+    }
+
+    private void buscarCiudad(ServidorRemoto.Sesion s, String q) {
+        if (q == null || q.trim().length() < 2) return;
+        try {
+            s.enviar(new JSONObject().put("t", "ciudades").put("lista", Clima.buscar(app, q)).toString());
+        } catch (IOException | JSONException e) {
+            aviso(s, "No se pudo buscar la ciudad. Revisa que la tele tenga internet.");
+        }
+    }
+
+    /* ---------- mensajes para el celular ---------- */
+
+    private String avanzado() {
+        if (control == null) return "conectando";
+        switch (control.estado()) {
+            case CONECTADO:
+                return "vinculado";
+            case SIN_VINCULAR:
+                return "sin-vincular";
+            case ESPERANDO_CODIGO:
+                return "esperando";
+            case NO_DISPONIBLE:
+                return "no-disponible";
+            default:
+                return "conectando";
+        }
+    }
+
+    private String estado() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("t", "estado");
+            o.put("nombre", Store.name(app));
+            o.put("bloqueado", Store.isLocked(app));
+            o.put("avanzado", avanzado());
+            o.put("app", enPantalla);
+            o.put("appNombre", nombreApp(enPantalla));
+            o.put("version", Updater.currentName(app));
+            o.put("conectados", servidor == null ? 0 : servidor.conectados());
+        } catch (JSONException ignorado) {
+            // no pasa
+        }
+        return o.toString();
+    }
+
+    private String ajustes() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("t", "ajustes");
+            o.put("afk", Store.afkMinutos(app));
+            JSONObject c = Clima.ciudad(app);
+            if (c != null) o.put("ciudad", c.optString("nombre")).put("ciudadAuto", c.optBoolean("auto"));
+        } catch (JSONException ignorado) {
+            // no pasa
+        }
+        return o.toString();
+    }
+
+    private String apps() {
+        try {
+            return new JSONObject().put("t", "apps").put("lista", Apps.list(app)).toString();
+        } catch (JSONException e) {
+            return "{\"t\":\"apps\",\"lista\":[]}";
+        }
+    }
+
+    private String perfiles() {
+        try {
+            return new JSONObject().put("t", "perfiles").put("lista", Perfiles.lista(app)).toString();
+        } catch (JSONException e) {
+            return "{\"t\":\"perfiles\",\"lista\":[]}";
+        }
+    }
+
+    private String textos() {
+        try {
+            return new JSONObject().put("t", "textos").put("lista", Perfiles.textos(app))
+                    .put("historial", Perfiles.historial(app)).toString();
+        } catch (JSONException e) {
+            return "{\"t\":\"textos\",\"lista\":[],\"historial\":[]}";
+        }
+    }
+
+    private String nombreApp(String paquete) {
+        if (paquete == null || paquete.isEmpty()) return "";
+        if (paquete.equals(app.getPackageName())) return "Umbral TV";
+        try {
+            PackageManager pm = app.getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(paquete, 0)).toString();
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return paquete;
+        }
+    }
+
+    private static String siError(String error, String bien) {
+        return error != null ? error : bien;
+    }
+
+    private static void aviso(ServidorRemoto.Sesion s, String texto) {
+        try {
+            s.enviar(new JSONObject().put("t", "aviso").put("v", texto).toString());
+        } catch (JSONException ignorado) {
+            // no pasa
+        }
+    }
+
+    private void difundir(String texto) {
+        if (servidor != null) servidor.difundir(texto);
+    }
+}

@@ -25,6 +25,7 @@ public final class Bridge {
             o.put("pinDefault", Store.pinIsDefault(activity));
             o.put("service", UmbralService.isEnabled(activity));
             o.put("home", UmbralService.isDefaultHome(activity));
+            o.put("afk", Store.afkMinutos(activity));
             o.put("version", Updater.currentName(activity));
             JSONObject update = Updater.pending(activity);
             if (update != null) o.put("update", update);
@@ -82,6 +83,33 @@ public final class Bridge {
     @JavascriptInterface
     public void openAccessibility() {
         if (!Store.isLocked(activity)) activity.openSystemScreen(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+    }
+
+    /** Clima guardado (Open-Meteo), o "null". */
+    @JavascriptInterface
+    public String clima() {
+        return Clima.json(activity);
+    }
+
+    /** Fotos del modo AFK guardadas en la tele. */
+    @JavascriptInterface
+    public String fondos() {
+        return Fondos.json(activity);
+    }
+
+    /** Dirección del QR y estado del control desde el celular. */
+    @JavascriptInterface
+    public String remoto() {
+        Acciones a = Acciones.activa();
+        return a != null ? a.infoParaTele()
+                : "{\"error\":\"El control desde el celular funciona con el servicio de Umbral TV activo (Accesibilidad).\"}";
+    }
+
+    /** Código nuevo para el QR: desconecta a los celulares que tenían el anterior. */
+    @JavascriptInterface
+    public void nuevoToken() {
+        Acciones a = Acciones.activa();
+        if (a != null && !Store.isLocked(activity)) a.nuevoToken();
     }
 
     /** Pide dejar a Umbral como inicio predeterminado (o explica cómo hacerlo). */

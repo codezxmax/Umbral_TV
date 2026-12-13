@@ -1,31 +1,34 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxhdpi/ic_launcher.png" width="96" alt="Ícono de Umbral">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="Ícono de Umbral TV">
 </p>
 
-<h1 align="center">Umbral</h1>
+<h1 align="center">Umbral TV</h1>
 
 <p align="center">
-  Inicio de sesión con PIN y menú de apps propio para Android TV.
+  Inicio de sesión con PIN, menú de apps propio y control desde el celular para Android TV.
 </p>
 
 <p align="center">
-  <a href="https://github.com/codezxmax/Umbral/releases/latest"><img alt="Última versión" src="https://img.shields.io/github/v/release/codezxmax/Umbral?label=versi%C3%B3n&color=4c8dff"></a>
+  <a href="https://github.com/codezxmax/Umbral_TV/releases/latest"><img alt="Última versión" src="https://img.shields.io/github/v/release/codezxmax/Umbral_TV?label=versi%C3%B3n&color=7cbcff"></a>
   <img alt="Android TV 7.0 o superior" src="https://img.shields.io/badge/Android%20TV-7.0%2B-3DDC84?logo=android&logoColor=white">
+  <img alt="Control desde Android y iPhone" src="https://img.shields.io/badge/control-Android%20%7C%20iPhone-b69cff">
   <a href="LICENSE"><img alt="Licencia Apache 2.0" src="https://img.shields.io/badge/licencia-Apache%202.0-D22128?logo=apache&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <img src="docs/inicio-de-sesion.png" width="49%" alt="Pantalla de inicio de sesión">
-  <img src="docs/menu.png" width="49%" alt="Menú de apps">
+  <img src="docs/inicio-de-sesion.jpg" width="49%" alt="Pantalla de inicio de sesión">
+  <img src="docs/menu.jpg" width="49%" alt="Menú de apps">
 </p>
 
 ## ✨ Qué hace
 
 - 🔒 **Pide tu PIN** al prender la tele y al volver del modo de espera.
-- 🏠 **Toma el botón Inicio**: el control abre Umbral en vez del inicio de Android TV.
-- 📺 **Reúne todo en un menú**: tus apps, las entradas HDMI y los ajustes, pensado para usarse con el control.
-- 🔄 **Se actualiza desde el menú** cuando sale una versión nueva.
-- 🛡️ **Cuida tu PIN**: nunca lo guarda tal cual, y después de 5 intentos fallidos hay que esperar 30 segundos.
+- 🏠 **Toma el botón Inicio**: el control abre Umbral TV en vez del inicio de Android TV.
+- 📺 **Reúne todo en un menú**: tus apps, las entradas HDMI y los ajustes, con el clima de tu ciudad.
+- 📱 **Se maneja desde el celular**, Android o iPhone, escaneando un código QR. Sin instalar nada.
+- 🔑 **Escribe por ti los códigos de perfil**, por ejemplo el PIN de un perfil de Netflix.
+- 🌄 **Modo AFK**: paisajes, el clima, cuándo llueve y frases motivadoras cuando nadie usa la tele.
+- 🔄 **Se actualiza solo** cuando sale una versión nueva.
 
 ## 📥 Instalar
 
@@ -34,7 +37,7 @@
 
 1. **Activa la depuración en la tele.** En *Configuración › Preferencias del dispositivo › Información*, presiona OK 7 veces sobre **Compilación**. Después, en *Opciones para desarrolladores*, activa **Depuración por USB** (y **Depuración de red**, si aparece).
 2. **Anota la IP de la tele**, que aparece en *Configuración › Red e Internet*.
-3. **Descarga [`Umbral-instalador.zip`](https://github.com/codezxmax/Umbral/releases/latest/download/Umbral-instalador.zip)**, descomprímelo y abre `instalar.bat`. Si no tienes ADB, el instalador lo descarga.
+3. **Descarga [`UmbralTV-instalador.zip`](https://github.com/codezxmax/Umbral_TV/releases/latest/download/UmbralTV-instalador.zip)**, descomprímelo y abre `instalar.bat`. Si no tienes ADB, el instalador lo descarga.
 4. **Acepta en la tele** el aviso que pide permitir la depuración.
 
 El PIN inicial es **1234**. Cámbialo en *Sistema › Cambiar PIN*.
@@ -43,38 +46,88 @@ El PIN inicial es **1234**. Cámbialo en *Sistema › Cambiar PIN*.
 <summary>💾 Instalar sin PC</summary>
 <br>
 
-Copia [`umbral.apk`](https://github.com/codezxmax/Umbral/releases/latest/download/umbral.apk) a un pendrive, instálalo en la tele con un explorador de archivos y activa **Umbral** en *Configuración › Preferencias del dispositivo › Accesibilidad*.
+Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/download/umbral.apk) a un pendrive, instálalo en la tele con un explorador de archivos y activa **Umbral TV** en *Configuración › Preferencias del dispositivo › Accesibilidad*.
 
 </details>
 
+## 📱 Control desde el celular
+
+<p align="center">
+  <img src="docs/control-celular.png" width="88%" alt="Control remoto en el celular: cruz, teclado y perfiles">
+</p>
+
+1. En la tele, entra a **Sistema › Control remoto**. Aparece un código QR.
+2. **Escanéalo con la cámara del celular.** Se abre el control en el navegador; el celular tiene que estar en el mismo wifi que la tele.
+3. Para tenerlo a mano, agrégalo a la pantalla de inicio: en iPhone con *Compartir › Agregar a inicio*, y en Android con *⋮ › Agregar a la pantalla principal*.
+
+| Pestaña | Qué tiene |
+| --- | --- |
+| 🎮 **Control** | Cruz o touchpad, Atrás, Inicio, Menú, reproducción, volumen, números y Buscar. Las flechas y el volumen se repiten si los mantienes apretados. |
+| ⌨️ **Teclado** | Lo que escribes aparece al instante en la tele, con sugerencias de lo que ya buscaste y textos guardados, como un correo. |
+| 🧩 **Apps** | Abre cualquier app de la tele, o un enlace de YouTube u otra página. |
+| 🔑 **Perfiles** | Guarda el código de un perfil y la tele lo escribe sola cuando lo pide. |
+| ⚙️ **Ajustes** | Vincular el control avanzado, elegir la ciudad del clima, el tiempo del modo AFK y bloquear la tele. |
+
+> [!NOTE]
+> Para moverte y escribir **dentro de Netflix, YouTube y las demás apps**, toca **Vincular** en *Ajustes* una sola vez y escribe el código que aparece en la tele. Sin vincular igual funcionan las apps, los enlaces, el volumen, la reproducción y el menú de Umbral TV.
+
+<p align="center">
+  <img src="docs/control-remoto.jpg" width="70%" alt="Código QR del control remoto en la tele">
+</p>
+
+## 🌄 Modo AFK
+
+<p align="center">
+  <img src="docs/modo-afk.jpg" width="80%" alt="Modo AFK con el clima y una frase">
+</p>
+
+Si nadie usa Umbral TV por unos minutos (5 al principio; se cambia desde el celular), la pantalla pasa a modo AFK. Va rotando entre:
+
+- 🏞️ **Fotos de paisajes** de Wikimedia Commons, con el nombre del autor y la licencia de cada una.
+- 🌤️ **El clima** de tu ciudad: temperatura, pronóstico de 4 días y **hasta qué hora va a llover (aprox.)**, o desde cuándo.
+- ⛰️ **Paisajes dibujados** según la hora y el clima, con lluvia o nieve cuando corresponde.
+- 💬 **Frases motivadoras** que van cambiando.
+
+Cualquier tecla del control lo cierra. El modo AFK también funciona como **protector de pantalla** de la tele: `instalar.bat` lo deja elegido, o lo puedes elegir en *Preferencias del dispositivo › Protector de pantalla*.
+
 ## 🔄 Actualizaciones
 
-Umbral revisa cada 6 horas si hay una versión nueva. Cuando la hay, muestra un aviso en el menú: elige **Actualizar** y, si Android lo pide, confirma con el control. Antes de instalarla, comprueba que el archivo descargado sea idéntico al publicado. También puedes buscar a mano en *Sistema › Actualizar*.
+Mientras la tele está prendida, Umbral TV revisa **cada 2 minutos** si hay una versión nueva. Cuando la hay, la descarga, comprueba que sea idéntica a la publicada y se instala sola apenas estás en el menú. La primera vez Android puede pedir que confirmes con **Instalar**. También puedes buscar a mano en *Sistema › Actualizar*.
 
 ## 🔐 Privacidad
 
-- Umbral no tiene cuentas ni publicidad, y no envía tus datos a ninguna parte. Solo se conecta a GitHub para buscar actualizaciones.
-- Usa el permiso de accesibilidad para saber qué app se abre y para atender el botón Inicio. No lee lo que muestra la pantalla.
+- Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
+- El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
+- Los códigos de perfil se guardan cifrados con una llave que no sale de la tele, y nunca se envían al celular.
+- Usa el permiso de accesibilidad para saber qué app está abierta, atender el botón Inicio y cumplir algunas teclas que mandas desde el celular. No lee lo que muestra la pantalla.
 
 ## 🧩 Cómo funciona
 
 | Parte | Qué hace |
 | --- | --- |
 | `MainActivity` | Muestra la interfaz a pantalla completa y se declara como pantalla de inicio. |
-| `UmbralService` | Muestra el inicio de sesión al encender, toma el botón Inicio y, con la sesión bloqueada, vuelve a Umbral si se abre otra app. |
-| `Store` | Guarda tu nombre y el hash del PIN. |
+| `UmbralService` | Muestra el inicio de sesión al encender, toma el botón Inicio y revisa actualizaciones, clima y fotos. |
+| `ServidorRemoto` y `Acciones` | Entregan el control al celular y cumplen lo que pide: teclas, texto, apps, perfiles y ajustes. |
+| `ControlTV` | Se vincula con el servicio de control remoto de Android TV para usar el teclado y las flechas en cualquier app. |
+| `Perfiles` | Guarda cifrados los códigos de perfil, los textos guardados y lo que buscaste. |
+| `Clima` y `Fondos` | Traen el pronóstico y las fotos del modo AFK. |
+| `ProtectorPantalla` | El modo AFK como protector de pantalla de Android TV. |
 | `Updater` | Busca, descarga, comprueba e instala las versiones nuevas. |
-| `assets/web/` | La interfaz, hecha con HTML, CSS y JavaScript. |
+| `assets/web/` y `assets/control/` | La interfaz de la tele y la del celular, hechas con HTML, CSS y JavaScript. |
 
 ## 🛠️ Si algo sale mal
 
+- **El celular no abre el control:** revisa que esté en el mismo wifi que la tele y escanea el código otra vez.
+- **El control avanzado dice «No disponible»:** tu tele no trae el servicio de control remoto de Google. Lo básico sigue funcionando.
 - **Al salir de una app aparece el inicio antiguo:** abre `instalar.bat` otra vez y acepta desactivar el inicio antiguo.
 - **Olvidaste el PIN:** `adb shell pm clear com.codezxmax.umbral` (vuelve a 1234).
 - **Quieres volver al inicio de siempre:** `adb shell pm enable com.google.android.tvlauncher` y después `adb uninstall com.codezxmax.umbral`
 
 ## 📄 Licencia
 
-Umbral es software libre bajo la [licencia Apache 2.0](LICENSE). Puedes usarlo y modificarlo, también con fines comerciales. Si lo compartes, incluye la licencia y el archivo [NOTICE](NOTICE) e indica qué archivos cambiaste. La licencia no da permiso para usar los nombres Umbral ni CodezxMax como marca, y el software se entrega tal cual, sin garantías.
+Umbral TV es software libre bajo la [licencia Apache 2.0](LICENSE). Puedes usarlo y modificarlo, también con fines comerciales. Si lo compartes, incluye la licencia y el archivo [NOTICE](NOTICE) e indica qué archivos cambiaste. La licencia no da permiso para usar los nombres Umbral TV ni CodezxMax como marca, y el software se entrega tal cual, sin garantías.
+
+Incluye trabajo de terceros, con sus créditos en [NOTICE](NOTICE): el protocolo de control remoto adaptado de [androidtvremote2](https://github.com/tronikos/androidtvremote2) (Apache 2.0), [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) y las fuentes Space Grotesk e Inter (OFL 1.1).
 
 ---
 

@@ -37,7 +37,7 @@ final class Updater {
         void failed(String message);
     }
 
-    private static final long CHECK_EVERY_MS = 6 * 60 * 60 * 1000L;
+    private static final long CHECK_EVERY_MS = 2 * 60 * 1000L;
     private static final long MAX_APK_BYTES = 100L * 1024 * 1024;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
 
@@ -80,7 +80,18 @@ final class Updater {
         return o;
     }
 
-    /** Revisa si hay versión nueva: como mucho cada 6 horas, o al tiro si force es true. */
+    /** ¿Todavía no se abrió sola la instalación de esta versión? (si se cancela, no insiste) */
+    static boolean autoPermitida(Context c) {
+        SharedPreferences p = prefs(c);
+        return p.getInt("auto", 0) != p.getInt("code", 0);
+    }
+
+    static void marcarAuto(Context c) {
+        SharedPreferences p = prefs(c);
+        p.edit().putInt("auto", p.getInt("code", 0)).apply();
+    }
+
+    /** Revisa si hay versión nueva: como mucho cada 2 minutos, o al tiro si force es true. */
     static void check(Context c, boolean force, Runnable done) {
         final Context app = c.getApplicationContext();
         final SharedPreferences p = prefs(app);

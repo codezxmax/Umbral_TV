@@ -1,21 +1,28 @@
 /*
- * Umbral — lógica de la interfaz.
+ * Umbral TV — lógica de la interfaz.
  * En el TV corre dentro del WebView de la app y habla con Android por window.Umbral.
- * Abierto en un navegador normal usa datos simulados (para ver y ajustar el diseño).
- *   ?menu          parte en el menú (sesión iniciada)
- *   ?sin-servicio  simula que falta activar el servicio
+ * Abierto en un navegador normal usa datos simulados (para ver y ajustar el diseño):
+ *   ?menu           parte en el menú (sesión iniciada)
+ *   ?remoto         abre la ventana del control desde el celular
+ *   ?afk            modo protector de pantalla (lo que muestra el protector de Android)
+ *   ?clima=61       código del clima simulado (61 = lluvia); ?sin-clima para no tener clima
+ *   ?sin-servicio, ?sin-inicio, ?actualizacion   avisos del menú
  */
 (() => {
   'use strict';
 
   const real = typeof window.Umbral !== 'undefined';
   const B = real ? window.Umbral : mockBridge();
+  const Q = new URLSearchParams(location.search);
+  const MODO_PROTECTOR = Q.has('afk');
+  const AFK = window.UmbralAfk;
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const parse = (t, d) => { try { return JSON.parse(t); } catch (e) { return d; } };
   const yes = (v) => v === true || v === 'true';
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const tiene = (m) => typeof B[m] === 'function';
 
   const ICON = {
     del: '<path d="M9 6h11v12H9l-6-6z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/>',
@@ -26,6 +33,8 @@
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     input: '<path d="M3.5 8.5h17v4l-2.5 3h-12l-2.5-3z"/><path d="M8 11.5h8"/>',
     update: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
+    celular: '<rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.5 18.5h3"/>',
+    afk: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.6 16.4l5-5 4 4 2.4-2.4 5.4 5.4"/><circle cx="16" cy="9.2" r="1.5"/>',
   };
   const svg = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
@@ -35,16 +44,18 @@
   let appsLoaded = false;
   let inputsLoaded = false;
   let modal = null;          // { step: 'cur'|'new'|'rep', buf, cur, next }
+  let remoto = 0;            // intervalo que refresca la ventana del control remoto
   let toastTimer = 0;
+  let ultimaTecla = Date.now();
 
   function readState() {
     return Object.assign(
-      { name: '', locked: true, pinLength: 4, pinDefault: false, service: true, version: '', update: null },
+      { name: '', locked: true, pinLength: 4, pinDefault: false, service: true, home: true, version: '', update: null, afk: 5 },
       parse(B.state(), {})
     );
   }
 
-  /* ---------- reloj y nombre ---------- */
+  /* ---------- reloj, nombre y clima ---------- */
 
   const fmtTime = new Intl.DateTimeFormat('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false });
   const fmtDate = new Intl.DateTimeFormat('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -62,7 +73,29 @@
     const name = (st.name || '').trim();
     $$('[data-name]').forEach((e) => { e.textContent = name; });
     $$('[data-initial]').forEach((e) => { e.textContent = (name.charAt(0) || '·').toUpperCase(); });
-    $$('[data-version]').forEach((e) => { e.textContent = st.version ? `Umbral ${st.version}` : ''; });
+    $$('[data-version]').forEach((e) => { e.textContent = st.version ? `Umbral TV ${st.version}` : ''; });
+  }
+
+  function renderClima() {
+    const c = tiene('clima') ? parse(B.clima(), null) : null;
+    const chip = $('[data-clima-chip]');
+    const linea = $('[data-clima-linea]');
+    if (!c || !c.actual) {
+      chip.hidden = true;
+      linea.hidden = true;
+      return;
+    }
+    const icono = AFK.icono(c.actual.codigo, c.actual.dia);
+    const temp = AFK.grados(c.actual.temp);
+    const desc = AFK.texto(c.actual.codigo);
+    const firma = `${temp}|${c.actual.codigo}|${c.actual.dia}|${c.ciudad}`;
+    if (chip.dataset.firma !== firma) {
+      chip.dataset.firma = firma;
+      chip.innerHTML = `${icono}<b>${temp}</b><span>${esc(c.ciudad || desc)}</span>`;
+      linea.innerHTML = `${icono}<b>${temp}</b>${esc(desc)}${c.ciudad ? ` · ${esc(c.ciudad)}` : ''}`;
+    }
+    chip.hidden = false;
+    linea.hidden = false;
   }
 
   /* ---------- teclado numérico ---------- */
@@ -145,7 +178,12 @@
 
   /* ---------- menú ---------- */
 
-  const SWATCH = ['#34465a', '#4a3a52', '#3b5046', '#57442f', '#33505b', '#533a3a', '#42465a', '#4a4e35'];
+  const SWATCH = [
+    'linear-gradient(135deg, #1e3a8a, #4c1d95)', 'linear-gradient(135deg, #0e4f6e, #1e3a8a)',
+    'linear-gradient(135deg, #3b1f6e, #6b2163)', 'linear-gradient(135deg, #134e4a, #1e3a8a)',
+    'linear-gradient(135deg, #1f2a6b, #0f5a73)', 'linear-gradient(135deg, #4a1d6e, #1d3f8a)',
+    'linear-gradient(135deg, #18456b, #3d2a7a)', 'linear-gradient(135deg, #0f3b5e, #4b2b80)',
+  ];
 
   function placeholder(a) {
     const d = document.createElement('span');
@@ -216,8 +254,8 @@
     const b = document.createElement('button');
     b.className = 'tile f';
     b.tabIndex = -1;
-    b.innerHTML = svg(icon) + '<span></span>';
-    b.querySelector('span').textContent = text;
+    b.innerHTML = `<span class="ico">${svg(icon)}</span><span class="txt"></span>`;
+    b.querySelector('.txt').textContent = text;
     b.addEventListener('click', onClick);
     return b;
   }
@@ -236,6 +274,8 @@
   function renderSystem() {
     const grid = $('#system');
     if (grid.childElementCount) return;
+    grid.appendChild(tile('celular', 'Control remoto', abrirRemoto));
+    grid.appendChild(tile('afk', 'Modo AFK', () => AFK.iniciar(B)));
     grid.appendChild(tile('settings', 'Ajustes del TV', () => B.openSettings()));
     grid.appendChild(tile('key', 'Cambiar PIN', openPinChange));
     grid.appendChild(tile('user', 'Tu nombre', () => B.editName()));
@@ -252,7 +292,7 @@
   function startUpdate() {
     const r = String(B.installUpdate());
     if (r === 'ok') toast('Descargando la actualización…');
-    else if (r === 'permiso') toast('Autoriza a Umbral para instalar apps y vuelve a intentarlo');
+    else if (r === 'permiso') toast('Autoriza a Umbral TV para instalar apps y vuelve a intentarlo');
     else if (r === 'ocupado') toast('La actualización ya se está descargando');
     else toast('Ya tienes la versión más nueva');
   }
@@ -285,15 +325,15 @@
     box.dataset.sig = sig;
     box.innerHTML = '';
     if (st.update) {
-      box.appendChild(notice(`Hay una versión nueva de Umbral: <b>${esc(st.update.name)}</b>.`,
+      box.appendChild(notice(`Hay una versión nueva de Umbral TV: <b>${esc(st.update.name)}</b>.`,
         'Actualizar', startUpdate));
     }
     if (!st.service) {
-      box.appendChild(notice('Para que Umbral aparezca al prender el TV, actívalo en <b>Accesibilidad</b>.',
+      box.appendChild(notice('Para que Umbral TV aparezca al prender la tele, actívalo en <b>Accesibilidad</b>.',
         'Activar', () => B.openAccessibility()));
     }
     if (st.home === false) {
-      box.appendChild(notice('Umbral no es el <b>inicio predeterminado</b>: al salir de una app puede aparecer el inicio antiguo.',
+      box.appendChild(notice('Umbral TV no es el <b>inicio predeterminado</b>: al salir de una app puede aparecer el inicio antiguo.',
         'Arreglar', () => B.fixHome()));
     }
     if (st.pinDefault) {
@@ -301,6 +341,61 @@
     }
     ensureFocus();
   }
+
+  /* ---------- control desde el celular ---------- */
+
+  const AVANZADO = {
+    vinculado: ['ok', 'Control avanzado listo: flechas, números y teclado en todas las apps.'],
+    'sin-vincular': ['aviso', 'Para manejar Netflix, YouTube y las demás apps, toca “Vincular” en el celular.'],
+    esperando: ['aviso', 'Escribe en el celular el código que aparece en la tele.'],
+    conectando: ['', 'Conectando con el control de la tele…'],
+    'no-disponible': ['', 'Esta tele no tiene el control remoto de Google: desde el celular se abren apps y se maneja el volumen y la reproducción.'],
+  };
+
+  function abrirRemoto() {
+    const info = tiene('remoto') ? parse(B.remoto(), null) : null;
+    if (!info || !info.url) {
+      toast(info && info.error ? info.error : 'El control desde el celular se activa junto con el servicio de Umbral TV (Accesibilidad).', 6000);
+      return;
+    }
+    $('#remoto').hidden = false;
+    pintarRemoto(info);
+    clearInterval(remoto);
+    remoto = setInterval(() => pintarRemoto(parse(B.remoto(), null)), 2000);
+    focus($('#remoto-cerrar'));
+  }
+
+  function pintarRemoto(info) {
+    if (!info || !info.url) return;
+    const caja = $('#qr');
+    if (caja.dataset.url !== info.url) {
+      const q = qrcode(0, 'M');
+      q.addData(info.url);
+      q.make();
+      caja.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace('fill="black"', 'fill="#0a0f2e"');
+      caja.dataset.url = info.url;
+    }
+    $('#remoto-url').textContent = info.url.split('#')[0];
+    const n = Number(info.conectados) || 0;
+    const items = [n > 0 ? ['ok', n === 1 ? '1 celular conectado.' : `${n} celulares conectados.`] : ['', 'Ningún celular conectado todavía.']];
+    items.push(AVANZADO[info.avanzado] || AVANZADO.conectando);
+    $('#remoto-estado').innerHTML = items.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
+  }
+
+  function cerrarRemoto() {
+    if ($('#remoto').hidden) return;
+    clearInterval(remoto);
+    remoto = 0;
+    $('#remoto').hidden = true;
+    ensureFocus();
+  }
+
+  $('#remoto-cerrar').addEventListener('click', cerrarRemoto);
+  $('#remoto-nuevo').addEventListener('click', () => {
+    B.nuevoToken();
+    pintarRemoto(parse(B.remoto(), null));
+    toast('Código nuevo: los celulares conectados tienen que escanearlo otra vez.', 4000);
+  });
 
   /* ---------- cambiar PIN ---------- */
 
@@ -390,6 +485,7 @@
   function show(name) {
     current = name;
     closeModal();
+    cerrarRemoto();
     $('#lock').hidden = name !== 'lock';
     $('#home').hidden = name !== 'home';
     if (name === 'lock') {
@@ -410,6 +506,7 @@
     st = readState();
     applyName();
     tick();
+    renderClima();
     if (st.locked) {
       if (current !== 'lock') show('lock');
     } else if (current !== 'home') {
@@ -428,6 +525,7 @@
 
   function scope() {
     if (modal) return $('#modal');
+    if (!$('#remoto').hidden) return $('#remoto');
     return current === 'lock' ? $('#lock') : $('#home');
   }
 
@@ -437,6 +535,7 @@
 
   function defaultFocus() {
     if (modal) return $('#modal-keypad [data-key="5"]');
+    if (!$('#remoto').hidden) return $('#remoto-cerrar');
     if (current === 'lock') return $('#lock-keypad [data-key="5"]');
     return $('#apps .f') || focusables()[0];
   }
@@ -508,19 +607,33 @@
     else if (current === 'lock') lockKey(d);
   }
 
+  /** Sale del modo AFK si estaba activo. Devuelve true si lo cerró. */
+  function despertar() {
+    ultimaTecla = Date.now();
+    if (!AFK.activo()) return false;
+    AFK.detener();
+    renderClima();
+    ensureFocus();
+    return true;
+  }
+
   function back() {
+    if (despertar()) return;
     if (modal) {
       if (modal.buf) modalKey('del');
       else closeModal();
       return;
     }
+    if (!$('#remoto').hidden) { cerrarRemoto(); return; }
     if (current === 'lock') { lockKey('del'); return; }
     if (document.activeElement !== $('#apps .f')) goTop();
   }
 
   function home() {
+    despertar();
     if (current !== 'home') return;
     closeModal();
+    cerrarRemoto();
     goTop();
   }
 
@@ -528,6 +641,9 @@
   const ARROW_CODES = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
 
   document.addEventListener('keydown', (e) => {
+    if (MODO_PROTECTOR) return;
+    if (despertar()) { e.preventDefault(); return; }
+
     const dir = ARROWS[e.key] || ARROW_CODES[e.keyCode];
     if (dir) { e.preventDefault(); move(dir); return; }
 
@@ -551,6 +667,14 @@
     }
   });
 
+  /** Tras unos minutos sin tocar el control en Umbral TV, entra el modo AFK. */
+  function revisarAfk() {
+    const minutos = Number(st.afk) || 0;
+    if (!minutos || AFK.activo() || modal || !$('#remoto').hidden) return;
+    if (document.hidden) return;
+    if (Date.now() - ultimaTecla >= minutos * 60000) AFK.iniciar(B);
+  }
+
   /* ---------- aviso breve ---------- */
 
   function toast(text, ms = 2600) {
@@ -569,6 +693,7 @@
     home,
     updateChecked,
     updateFailed(message) { toast(`No se pudo actualizar: ${message}`); },
+    actualizandoSola() { toast('Hay una versión nueva de Umbral TV: instalándola…', 5000); },
     homeHelp() {
       toast('Esta tele no deja elegirlo aquí. Abre instalar.bat de nuevo en el PC y acepta desactivar el inicio antiguo.', 7000);
     },
@@ -577,23 +702,38 @@
       inputsLoaded = false;
       if (current === 'home') { loadApps(); loadInputs(); }
     },
+    /** El control del celular tocó algo: cuenta como actividad. */
+    actividad() { despertar(); },
+    afk() { if (!AFK.activo()) AFK.iniciar(B); },
+    climaCambio() { renderClima(); },
   };
 
-  buildKeypad($('#lock-keypad'), lockKey);
-  buildKeypad($('#modal-keypad'), modalKey);
-  setInterval(tick, 5000);
-  sync();
+  if (MODO_PROTECTOR) {
+    $('#fondo').hidden = true;
+    tick();
+    setInterval(tick, 5000);
+    AFK.iniciar(B, Q.get('escena'));
+  } else {
+    buildKeypad($('#lock-keypad'), lockKey);
+    buildKeypad($('#modal-keypad'), modalKey);
+    setInterval(tick, 5000);
+    setInterval(renderClima, 60000);
+    setInterval(revisarAfk, 10000);
+    sync();
+    if (!real && Q.has('remoto')) abrirRemoto();
+  }
 
   /* ---------- datos simulados (solo fuera del TV) ---------- */
 
   function mockBridge() {
     const q = new URLSearchParams(location.search);
     const s = {
-      name: 'Usuario', locked: !q.has('menu'), pinLength: 4, pinDefault: true, service: !q.has('sin-servicio'),
-      home: !q.has('sin-inicio'),
-      version: '0.2.1', update: q.has('actualizacion') ? { name: '0.3.0', notes: '' } : null,
+      name: 'Usuario', locked: !q.has('menu') && !q.has('remoto'), pinLength: 4, pinDefault: true,
+      service: !q.has('sin-servicio'), home: !q.has('sin-inicio'), afk: 5,
+      version: '0.3.0', update: q.has('actualizacion') ? { name: '0.3.1', notes: '' } : null,
     };
     let pin = '1234';
+    let token = 'k3J9xQ2mV8pL5tR1';
     const apps = [
       ['com.mediatek.wwtv.tvcenter', 'TV'],
       ['com.mediatek.wwtv.mediaplayer', 'MMP'],
@@ -609,6 +749,25 @@
       { id: 'hdmi1', label: 'HDMI 1' }, { id: 'hdmi2', label: 'HDMI 2' },
       { id: 'hdmi3', label: 'HDMI 3' }, { id: 'av', label: 'AV' },
     ];
+    const hoy = new Date();
+    const fecha = (n) => {
+      const d = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + n);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const codigo = Number(q.get('clima') || 1);
+    const hora = hoy.getHours();
+    const lluvioso = [51, 53, 55, 61, 63, 65, 80, 81, 82, 95].includes(codigo);
+    const clima = {
+      ciudad: 'Santiago',
+      lluvia: lluvioso ? 'Lluvia hasta las 18:00 aprox.' : 'Sin lluvia en las próximas 12 horas',
+      actual: { temp: 24.6, codigo, dia: hora >= 7 && hora < 21 },
+      dias: [[codigo, 29, 13], [0, 31, 14], [2, 27, 12], [61, 19, 10], [3, 22, 11]]
+        .map(([c, max, min], i) => ({ fecha: fecha(i), codigo: c, max, min })),
+    };
+    const fotos = q.has('fotos') ? [
+      { url: 'prueba/foto-1.jpg', autor: 'Ana Pérez', licencia: 'CC BY-SA 4.0' },
+      { url: 'prueba/foto-2.jpg', autor: 'Juan Soto', licencia: 'CC BY 4.0' },
+    ] : [];
     return {
       state: () => JSON.stringify(s),
       tryPin: (p) => { if (p === pin) { s.locked = false; return 0; } return -1; },
@@ -632,6 +791,14 @@
         const n = prompt('Tu nombre', s.name);
         if (n && n.trim()) { s.name = n.trim().slice(0, 24); sync(); }
       },
+      clima: () => (q.has('sin-clima') ? 'null' : JSON.stringify(clima)),
+      fondos: () => JSON.stringify(fotos),
+      remoto: () => JSON.stringify({
+        url: `http://192.168.1.45:8642/#t=${token}`,
+        conectados: q.has('conectado') ? 1 : 0,
+        avanzado: q.get('avanzado') || 'sin-vincular',
+      }),
+      nuevoToken: () => { token = Math.random().toString(36).slice(2, 18); },
     };
   }
 })();
