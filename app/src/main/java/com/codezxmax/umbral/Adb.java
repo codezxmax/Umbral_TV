@@ -114,6 +114,16 @@ final class Adb implements Closeable {
      */
     static Adb conectar(String host, int puerto, PrivateKey llave, RSAPublicKey publica, String nombre,
                         int esperaPermisoMs, Permiso aviso) throws IOException, GeneralSecurityException {
+        return conectar(host, puerto, llave, publica, nombre, esperaPermisoMs, aviso, true);
+    }
+
+    /**
+     * Igual, pero con pedirPermiso en false nunca manda la llave pública: si la tele no la tiene aceptada,
+     * falla con SinPermiso sin mostrar el aviso «¿Permitir la depuración?» en la pantalla.
+     */
+    static Adb conectar(String host, int puerto, PrivateKey llave, RSAPublicKey publica, String nombre,
+                        int esperaPermisoMs, Permiso aviso, boolean pedirPermiso)
+            throws IOException, GeneralSecurityException {
         Socket s = new Socket();
         try {
             s.connect(new InetSocketAddress(host, puerto), 2500);
@@ -141,6 +151,8 @@ final class Adb implements Closeable {
                 if (!firmo) {
                     firmo = true;
                     a.mandar(AUTH, FIRMA, 0, firmar(llave, m.datos));
+                } else if (!pedirPermiso) {
+                    throw new SinPermiso("la tele no tiene aceptada esta llave");
                 } else if (!mandoLlave) {
                     mandoLlave = true;
                     a.mandar(AUTH, LLAVE, 0, llavePublica(publica, nombre));
@@ -162,7 +174,12 @@ final class Adb implements Closeable {
 
     /** Abre una shell en la tele. Los comandos van por ahí, uno detrás de otro. */
     void abrirShell() throws IOException {
-        mandar(OPEN, local, 0, "shell:\0".getBytes(StandardCharsets.US_ASCII));
+        abrirServicio("shell:");
+    }
+
+    /** Abre un servicio de adbd en esta conexión: "shell:" para comandos, "sync:" para copiar archivos. */
+    void abrirServicio(String servicio) throws IOException {
+        mandar(OPEN, local, 0, (servicio + "\0").getBytes(StandardCharsets.US_ASCII));
         socket.setSoTimeout(8000);
         try {
             while (true) {
@@ -171,7 +188,7 @@ final class Adb implements Closeable {
                     remoto = m.arg0;
                     break;
                 }
-                if (m.comando == CLSE) throw new IOException("adbd no abrió la shell");
+                if (m.comando == CLSE) throw new IOException("adbd no abrió " + servicio);
             }
             socket.setSoTimeout(0);
         } catch (IOException e) {
@@ -213,6 +230,60 @@ final class Adb implements Closeable {
 
     boolean abierto() {
         return abierto;
+    }
+
+    /**
+     * Copia un archivo a la tele, como "adb push" (servicio "sync:", SYNC.TXT de AOSP): un pedido SEND con
+     * "ruta,modo", el contenido en pedidos DATA de hasta 64 KB y DONE con la fecha; adbd responde OKAY o FAIL.
+     * Usa la conexión entera: después hay que cerrarla.
+     */
+    void enviarArchivo(InputStream datos, String ruta, int modo, long esperaMs) throws IOException {
+        abrirServicio("sync:");
+        byte[] destino = (ruta + "," + modo).getBytes(StandardCharsets.UTF_8);
+        byte[] pedido = new byte[8 + destino.length];
+        System.arraycopy(pedidoSync("SEND", destino.length), 0, pedido, 0, 8);
+        System.arraycopy(destino, 0, pedido, 8, destino.length);
+        escribir(pedido);
+        byte[] buf = new byte[64 * 1024];
+        int n;
+        while ((n = llenar(datos, buf)) > 0) {
+            byte[] parte = new byte[8 + n];
+            System.arraycopy(pedidoSync("DATA", n), 0, parte, 0, 8);
+            System.arraycopy(buf, 0, parte, 8, n);
+            escribir(parte);
+        }
+        escribir(pedidoSync("DONE", (int) (System.currentTimeMillis() / 1000L)));
+        String r = esperarSalida(esperaMs, "OKAY", "FAIL");
+        if (!"OKAY".equals(r)) {
+            throw new IOException(r == null ? "la tele no confirmó la copia" : "la tele rechazó la copia: " + textoSalida());
+        }
+        try {
+            escribir(pedidoSync("QUIT", 0));
+        } catch (IOException ignorado) {
+            // el archivo ya quedó copiado
+        }
+    }
+
+    private static byte[] pedidoSync(String id, int valor) {
+        return ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+                .put(id.getBytes(StandardCharsets.US_ASCII)).putInt(valor).array();
+    }
+
+    /** Lee hasta llenar buf (o hasta que se acabe el archivo). */
+    private static int llenar(InputStream in, byte[] buf) throws IOException {
+        int total = 0;
+        while (total < buf.length) {
+            int r = in.read(buf, total, buf.length - total);
+            if (r < 0) break;
+            total += r;
+        }
+        return total;
+    }
+
+    private String textoSalida() {
+        synchronized (salida) {
+            return salida.toString().replaceAll("\\p{Cntrl}", "").trim();
+        }
     }
 
     /** Manda texto tal cual a la shell (o al programa que esté corriendo en ella). */

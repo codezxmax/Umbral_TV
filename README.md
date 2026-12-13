@@ -29,7 +29,7 @@
 - 📱 **Se maneja desde el celular**, Android o iPhone, escaneando un código QR. Sin instalar nada.
 - 🔑 **Escribe por ti los códigos de perfil**, por ejemplo el PIN de un perfil de Netflix.
 - 🌄 **Modo AFK**: paisajes, el clima, cuándo llueve y frases motivadoras cuando nadie usa la tele.
-- 🔄 **Se actualiza solo** cuando sale una versión nueva.
+- 🔄 **Se actualiza solo**, sin preguntar, apenas sale una versión nueva.
 
 ## 📥 Instalar
 
@@ -107,13 +107,18 @@ Cualquier tecla del control lo cierra. El modo AFK también funciona como **prot
 
 ## 🔄 Actualizaciones
 
-Mientras la tele está prendida, Umbral TV revisa **cada 2 minutos** si hay una versión nueva. Cuando la hay, la descarga, comprueba que sea idéntica a la publicada y se instala sola apenas estás en el menú. La primera vez Android puede pedir que confirmes con **Instalar**. También puedes buscar a mano en *Sistema › Actualizar*.
+Mientras la tele está prendida, Umbral TV revisa **cada 2 minutos** si hay una versión nueva. Apenas la encuentra, la descarga, comprueba que sea idéntica a la publicada y **se instala sola, sin preguntar**, aunque estés viendo otra app:
+
+- En **Android 12 o más nuevo**, con el instalador de Android.
+- En **Android 11 o anterior**, con el **control por depuración** activo (*Ajustes › Control de apps* en el celular).
+
+Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar** la próxima vez que abras el menú. También puedes buscar a mano en *Sistema › Actualizar*.
 
 ## 🔐 Privacidad
 
 - Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
-- El control por depuración solo manda teclas y texto a la tele, y cambia la velocidad de las animaciones si se lo pides. Su llave queda en la carpeta privada de la app.
+- El control por depuración solo manda teclas y texto a la tele, cambia la velocidad de las animaciones si se lo pides e instala las versiones nuevas de Umbral TV (Android exige que vengan con la misma firma). Su llave queda en la carpeta privada de la app.
 - «Continuar viendo» solo guarda el título, la imagen y la app de lo último que se reprodujo. No lee ni guarda tus notificaciones.
 - Los códigos de perfil se guardan cifrados con una llave que no sale de la tele, y nunca se envían al celular.
 - Usa el permiso de accesibilidad para saber qué app está abierta, atender el botón Inicio y cumplir algunas teclas que mandas desde el celular. No lee lo que muestra la pantalla.

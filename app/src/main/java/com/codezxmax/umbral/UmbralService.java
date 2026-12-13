@@ -97,6 +97,7 @@ public class UmbralService extends AccessibilityService {
                     Updater.check(UmbralService.this, false, () -> handler.post(() -> {
                         if (Updater.pending(UmbralService.this) == null) return;
                         MainActivity.ejecutar("umbral.sync()");
+                        Updater.autoInstalar(UmbralService.this);   // al tiro, aunque se esté viendo otra app
                         MainActivity.autoActualizar();
                     }));
                     Clima.actualizar(UmbralService.this, false, () -> MainActivity.ejecutar("umbral.climaCambio()"));

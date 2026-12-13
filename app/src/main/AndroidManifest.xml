@@ -10,8 +10,11 @@
     <!-- Para saber la dirección de la tele en la red (la del código QR del control). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Para instalar las actualizaciones de Umbral (Android pide confirmarlas). -->
+    <!-- Para instalar las actualizaciones de Umbral. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Para que Android 12 o más nuevo instale las actualizaciones de Umbral sin preguntar. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Para poder ver las apps instaladas y las entradas del TV (Android 11+). -->
     <queries>

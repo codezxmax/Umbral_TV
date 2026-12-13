@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.6.0
+
+- **Actualizaciones sin confirmar:** apenas Umbral TV encuentra una versión nueva, se instala solo, aunque estés viendo otra app. En Android 12 o más nuevo lo hace el instalador de Android; en versiones anteriores, el control por depuración, si está activo. Si la tele no permite ninguno de los dos, sigue pidiendo confirmar en el menú.
+- El celular avisa cuando Umbral TV se está actualizando, y el control vuelve solo al terminar.
+
 ## 0.5.0
 
 - **Control del celular mucho más rápido:** el control por depuración deja abierto en la tele un programa que recibe las teclas (como hace scrcpy). Cada tecla llega en milisegundos en vez de medio segundo, y el teclado ahora escribe tildes y ñ.

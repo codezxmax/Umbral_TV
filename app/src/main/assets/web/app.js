@@ -922,7 +922,7 @@
     const s = {
       name: 'Usuario', locked: !q.has('menu') && !q.has('remoto'), pinLength: 4, pinDefault: true,
       service: !q.has('sin-servicio'), home: !q.has('sin-inicio'), afk: 5,
-      version: '0.5.0', update: q.has('actualizacion') ? { name: '0.5.1', notes: '' } : null,
+      version: '0.6.0', update: q.has('actualizacion') ? { name: '0.6.1', notes: '' } : null,
     };
     let pin = '1234';
     let token = 'k3J9xQ2mV8pL5tR1';

@@ -632,7 +632,7 @@
     };
     const est = {
       nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.5.0', conectados: 1,
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.6.0', conectados: 1,
     };
     est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {

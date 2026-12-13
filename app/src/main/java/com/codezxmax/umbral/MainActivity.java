@@ -76,15 +76,17 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    /** Si hay versión nueva y Umbral TV está en el menú, abre el instalador (una vez por versión). */
+    /** Si hay versión nueva: la instala sin preguntar o, si esta tele no lo permite, abre la ventana en el menú. */
     static void autoActualizar() {
         MainActivity a = actual.get();
         if (a != null) a.runOnUiThread(a::intentarActualizar);
     }
 
     private void intentarActualizar() {
-        if (!visible || Store.isLocked(this) || Updater.busy) return;
-        if (Updater.pending(this) == null || !Updater.autoPermitida(this)) return;
+        if (Updater.pending(this) == null) return;
+        Updater.autoInstalar(this);   // sin preguntar, si esta tele lo permite
+        if (!visible || Store.isLocked(this) || Updater.sinVentana(this) || !Updater.autoPermitida(this)) return;
+        // Ventana de Android (una vez por versión; si se cancela, queda el botón del menú).
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) return;
         Updater.marcarAuto(this);
         js("umbral.actualizandoSola()");
@@ -284,6 +286,9 @@ public class MainActivity extends Activity {
 
     String installUpdate() {
         if (Updater.pending(this) == null) return "nada";
+        if (Updater.instalando(this)) return "ocupado";
+        Updater.autoInstalar(this);   // sin preguntar, si esta tele lo permite
+        if (Updater.busy) return "ok";
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
             // Android pide autorizar a Umbral para instalar apps (instalar.bat ya lo deja listo).
             Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));

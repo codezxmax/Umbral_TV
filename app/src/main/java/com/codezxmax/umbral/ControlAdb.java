@@ -1,6 +1,9 @@
 package com.codezxmax.umbral;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.interfaces.RSAPublicKey;
@@ -37,6 +40,8 @@ final class ControlAdb {
     private static final String LISTO = "UMBRAL-INYECTOR-LISTO";
     private static final String ERROR_INYECTOR = "UMBRAL-INYECTOR-ERROR";
     private static final String FIN_INYECTOR = "UMB_INY_42_FIN";
+    static final String RUTA_ACTUALIZACION = "/data/local/tmp/umbral-actualizacion.apk";
+    private static final String REGISTRO_ACTUALIZACION = "/data/local/tmp/umbral-actualizacion.txt";
 
     /** Una orden pendiente: una tecla, un texto o la escala de las animaciones. */
     private static final class Orden {
@@ -164,6 +169,54 @@ final class ControlAdb {
 
     private boolean usable() {
         return activo && (estado == Estado.CONECTADO || estado == Estado.CONECTANDO);
+    }
+
+    /* ---------- actualizaciones ---------- */
+
+    /** Se puede instalar por aquí sin preguntar nada: activado, conectado y con la llave ya aceptada. */
+    boolean puedeInstalar() {
+        return activo && estado == Estado.CONECTADO;
+    }
+
+    /**
+     * Instala una versión nueva de Umbral TV sin preguntar: copia el APK a la tele por la depuración y deja
+     * corriendo "pm install" aparte; Android cierra Umbral TV y lo vuelve a abrir ya actualizado.
+     * Usa conexiones aparte y solo la llave que la tele ya aceptó: nunca muestra el aviso de depuración.
+     */
+    void instalar(File apk, boolean abrirDespues) throws IOException, GeneralSecurityException {
+        if (!puedeInstalar()) throw new IOException("el control por depuración no está conectado");
+        Certificado c = llaves.obtener();
+        try (Adb a = conectarSinAviso(c); InputStream in = new FileInputStream(apk)) {
+            a.enviarArchivo(in, RUTA_ACTUALIZACION, 0100644, 30000);
+        }
+        try (Adb a = conectarSinAviso(c)) {
+            a.abrirShell();
+            if (!a.ejecutar(comandoInstalar(abrirDespues), 8000)) throw new IOException("la tele no respondió");
+        }
+    }
+
+    /**
+     * "pm install" en segundo plano y sin hacer caso al corte: sigue aunque se cierre Umbral TV, que es quien
+     * abrió esta shell y lo primero que Android cierra al instalar la versión nueva.
+     */
+    static String comandoInstalar(boolean abrirDespues) {
+        return "( (trap '' HUP; pm install -r " + RUTA_ACTUALIZACION + " > " + REGISTRO_ACTUALIZACION + " 2>&1; rm -f "
+                + RUTA_ACTUALIZACION + (abrirDespues ? "; am start -n com.codezxmax.umbral/.MainActivity" : "")
+                + ") </dev/null >/dev/null 2>&1 & )";
+    }
+
+    private Adb conectarSinAviso(Certificado c) throws IOException, GeneralSecurityException {
+        IOException ultimo = null;
+        for (String host : hosts.get()) {
+            try {
+                return Adb.conectar(host, puerto, c.llave, (RSAPublicKey) c.cert.getPublicKey(), nombre, 0, null, false);
+            } catch (Adb.SinPermiso e) {
+                throw e;
+            } catch (IOException e) {
+                ultimo = e;
+            }
+        }
+        throw ultimo != null ? ultimo : new Adb.SinDepuracion("la tele no tiene red");
     }
 
     /* ---------- hilo ---------- */

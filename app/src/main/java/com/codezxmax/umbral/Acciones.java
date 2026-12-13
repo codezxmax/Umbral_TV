@@ -18,6 +18,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -530,6 +531,24 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             difundir(avisoJson("La tele no tiene la depuración por red encendida. Mira cómo activarla en Ajustes del celular."));
         }
         difundir(estado());
+    }
+
+    /* ---------- actualizaciones ---------- */
+
+    /** ¿Se puede instalar una versión nueva por la depuración, sin preguntar nada? */
+    boolean puedeInstalarPorDepuracion() {
+        return adb != null && adb.puedeInstalar();
+    }
+
+    void instalarPorDepuracion(File apk, boolean abrirDespues) throws IOException, GeneralSecurityException {
+        if (adb == null) throw new IOException("sin control por depuración");
+        adb.instalar(apk, abrirDespues);
+    }
+
+    /** Avisa a los celulares conectados: Umbral TV se reinicia para actualizarse y el control vuelve solo. */
+    void avisarActualizacion(String version) {
+        difundir(avisoJson("Umbral TV se está actualizando" + (version == null || version.isEmpty() ? "" : " a la " + version)
+                + ". El control vuelve solo en unos segundos."));
     }
 
     /** Velocidad de toda la tele: la escala de sus animaciones (0, 0.5 o 1). */
