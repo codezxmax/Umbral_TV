@@ -147,16 +147,19 @@ final class Store {
         return t;
     }
 
-    /** En esta tele el Asistente muestra lo que encuentra dentro del inicio de Google (que Umbral tiene desactivado). */
-    static boolean asistenteConInicio(Context c) {
-        return prefs(c).getBoolean("asistenteInicio", false);
+    /**
+     * Cómo le llegó la última pregunta al Asistente en esta tele: "intent" (la búsqueda de Android) o "voz" (dictada
+     * por el control remoto de Google). Vacío si todavía no se sabe. Se prueba primero lo que funcionó.
+     */
+    static String asistenteVia(Context c) {
+        return prefs(c).getString("asistenteVia", "");
     }
 
-    static void setAsistenteConInicio(Context c, boolean si) {
-        prefs(c).edit().putBoolean("asistenteInicio", si).apply();
+    static void setAsistenteVia(Context c, String via) {
+        prefs(c).edit().putString("asistenteVia", via).remove("asistenteInicio").apply();
     }
 
-    /** Inicio de Google que Umbral activó mientras se usa el Asistente, para volver a desactivarlo (o null). */
+    /** Inicio de Google que activó una versión anterior de Umbral para el Asistente, para volver a desactivarlo (o null). */
     static String inicioPrestado(Context c) {
         return prefs(c).getString("inicioPrestado", null);
     }

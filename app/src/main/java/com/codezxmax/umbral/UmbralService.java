@@ -85,14 +85,6 @@ public class UmbralService extends AccessibilityService {
     private final ArrayDeque<String> ventanas = new ArrayDeque<>();
     private static final long ASISTENTE_MS = 90_000;
     private static final long ASISTENTE_ESPERA_MS = 8_000;
-    /**
-     * Inicio de Google que Umbral activó para que el Asistente muestre lo que encuentra (en algunas teles lo
-     * muestra ahí). Mientras tanto no se tapa, y apenas se deja de usar se vuelve a desactivar.
-     */
-    private volatile String inicioPrestado;
-    /** Desde que se activó ya apareció el Asistente o el inicio de Google. */
-    private volatile boolean prestamoVisto;
-    private static final long DEVOLVER_MS = 4_000;
     /** Últimas teclas especiales del control (no de escribir): para saber qué manda el botón del Asistente. */
     private final ArrayDeque<String> teclas = new ArrayDeque<>();
 
@@ -101,12 +93,11 @@ public class UmbralService extends AccessibilityService {
         public void onReceive(Context c, Intent i) {
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 pantallaEncendida = false;
-                if (inicioPrestado != null) handler.post(devolver);
                 Store.lock(c);
                 show(MainActivity.EXTRA_LOCK, true);   // queda lista para cuando se prenda
             } else {
                 pantallaEncendida = true;
-                // Si quedó activado el inicio de Google para el Asistente (no se alcanzó a desactivar), se desactiva.
+                // Si una versión anterior dejó activado el inicio de Google para el Asistente, se desactiva.
                 if (Store.inicioPrestado(c) != null && acciones != null) acciones.devolverInicioLuego();
                 refresh();
                 if (Store.isLocked(c)) show(MainActivity.EXTRA_LOCK, true);
@@ -146,12 +137,6 @@ public class UmbralService extends AccessibilityService {
             show(currentExtra(), true);
             handler.postDelayed(this, CHECK_MS);
         }
-    };
-
-    /** Se dejó de usar el Asistente: el inicio de Google que se activó para él vuelve a desactivarse. */
-    private final Runnable devolver = () -> {
-        Acciones a = acciones;
-        if (a != null && inicioPrestado != null) a.devolverInicioLuego();
     };
 
     /** Pasada la espera del Asistente: si lo que quedó es el inicio de Android TV (y no una búsqueda), vuelve Umbral. */
@@ -207,16 +192,6 @@ public class UmbralService extends AccessibilityService {
         if (isOverlay(pkg)) return;   // teclados y avisos del sistema no cambian nada
         ventana = pkg + "/" + clase;
         boolean inicioAjeno = STOCK_LAUNCHERS.contains(pkg) || otherHomes.contains(pkg + "/" + clase);
-        if (inicioPrestado != null) {
-            if (inicioAjeno || ASSISTANT.equals(pkg)) {
-                prestamoVisto = true;
-                handler.removeCallbacks(devolver);
-            } else if (prestamoVisto) {
-                // Quedó otra cosa adelante (Umbral, o la app que se eligió en los resultados).
-                handler.removeCallbacks(devolver);
-                handler.postDelayed(devolver, DEVOLVER_MS);
-            }
-        }
         String prev = previous;
         previous = pkg;
         if (acciones != null) {
@@ -234,11 +209,6 @@ public class UmbralService extends AccessibilityService {
         }
 
         onStockHome = inicioAjeno;
-        if (onStockHome && inicioPrestado != null) {
-            // Umbral lo activó para el Asistente: lo que muestre (sus resultados) se deja.
-            onStockHome = false;
-            return;
-        }
         if (onStockHome) {
             // Una búsqueda por voz que el inicio de Android TV muestre después del Asistente se deja,
             // y también lo que muestre justo después de que Umbral le pidió algo al Asistente.
@@ -300,7 +270,6 @@ public class UmbralService extends AccessibilityService {
         handler.removeCallbacks(check);
         handler.removeCallbacks(trasAsistente);
         handler.removeCallbacks(revisar);
-        handler.removeCallbacks(devolver);
         if (acciones != null) {
             acciones.detener();
             acciones = null;
@@ -437,26 +406,6 @@ public class UmbralService extends AccessibilityService {
         long ahora = SystemClock.uptimeMillis();
         asistenteHasta = ahora + ASISTENTE_MS;
         asistenteEspera = ahora + ASISTENTE_ESPERA_MS;
-    }
-
-    /**
-     * Umbral activó el inicio de Google para el Asistente: mientras se use, lo que muestre no se tapa con Umbral.
-     * Se llama desde otro hilo.
-     */
-    void prestarInicio(String paquete) {
-        prestamoVisto = false;
-        inicioPrestado = paquete;
-        handler.post(() -> {
-            handler.removeCallbacks(devolver);
-            handler.removeCallbacks(trasAsistente);
-        });
-    }
-
-    /** El inicio de Google ya quedó desactivado otra vez. */
-    void inicioDevuelto() {
-        inicioPrestado = null;
-        prestamoVisto = false;
-        handler.post(() -> handler.removeCallbacks(devolver));
     }
 
     /** Últimas teclas especiales del control, con la hora. */

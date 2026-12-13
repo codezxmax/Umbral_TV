@@ -137,7 +137,6 @@ if "!INICIO!"=="si" goto :inicio_listo
 echo.
 echo Android TV todavia puede volver a su inicio antiguo, por ejemplo al salir de Netflix.
 echo Para que siempre aparezca Umbral TV puedo desactivar ese inicio. Se puede revertir cuando quieras.
-echo El Asistente de Google lo usa en algunas teles: Umbral TV lo activa solo mientras lo usas desde el celular.
 :preguntar_inicio
 set "RESP="
 set /p "RESP=Desactivar el inicio antiguo de Android TV? (S/N): "

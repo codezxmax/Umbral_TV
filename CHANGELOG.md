@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.8.6
+
+- **El Asistente, dictado por el control de Google:** en teles como la Caixun, el Asistente no atiende la búsqueda de Android, pero sí al micrófono del control. Ahora la tele dice lo que pediste con su voz y se lo manda al Asistente por el control remoto de Google, igual que el micrófono de la app Google TV. Funciona con lo que escribes, dictas con el teclado o le hablas al celular. La tele recuerda qué forma resultó y la prueba primero.
+- Si para eso falta vincular el control de Google, la hoja del Asistente lo dice y ofrece un botón que pide el código en la tele y lleva a escribirlo.
+- Ya no se activa el inicio de Google para el Asistente: el botón del control físico funciona sin él. Si la 0.8.4 o la 0.8.5 lo dejó activado, se vuelve a desactivar.
+
 ## 0.8.5
 
 - **Asistente:** si no aparece, la tele prueba dos formas más de abrirlo con el control por depuración: la tecla del Asistente (como el botón del control) y la sesión de voz directa. La prueba con el inicio de Google espera a que la tele note el cambio antes de volver a preguntar.

@@ -389,10 +389,11 @@
       vv.addEventListener('scroll', alTeclado);
     }
 
-    function mostrarResultado(texto, mal, detalle) {
+    function mostrarResultado(texto, mal, detalle, accion) {
       resultado.hidden = !texto;
       resultado.classList.toggle('mal', !!mal);
       $('#asistente-resultado-texto').textContent = texto || '';
+      $('#asistente-vincular').hidden = accion !== 'vincular';
       $('#asistente-ver-detalle').hidden = !detalle;
       $('#asistente-detalle').hidden = true;
       $('#asistente-detalle-texto').value = detalle || '';
@@ -465,7 +466,7 @@
         aviso(m.v);
       } else {
         if (capa.hidden) capa.hidden = false;
-        mostrarResultado(m.v, true, m.detalle);
+        mostrarResultado(m.v, true, m.detalle, m.accion);
       }
     }
 
@@ -583,6 +584,14 @@
     $('#asistente-tele').addEventListener('click', () => {
       callar(true);
       pedir('');
+    });
+    // La tele pide vincular el control de Google para dictarle al Asistente: se pide el código y se va a escribirlo.
+    $('#asistente-vincular').addEventListener('click', () => {
+      vibrar();
+      if (!enviar({ t: 'vincular' })) return;
+      cerrar();
+      irA('ajustes');
+      setTimeout(() => $('#metodo-google').scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
     });
     $('#asistente-diagnostico').addEventListener('click', () => {
       vibrar();
@@ -995,8 +1004,16 @@
           }), 400);
         }
         if (m.t === 'asistente') {
+          if (/vincular/i.test(m.q)) {
+            setTimeout(() => this.emitir({
+              t: 'asistente-resultado', id: m.id, ok: false, accion: 'vincular',
+              v: 'En esta tele el Asistente solo escucha al micrófono del control. Para dictarle desde el celular, vincula una vez el control de Google: toca el botón y escribe el código que aparezca en la tele.',
+              detalle: 'Umbral TV 0.8.6 · Android 11 (30) · Caixun C55\nVoz por el control de Google: el control de Google no está vinculado (sin-vincular)',
+            }), 500);
+            return;
+          }
           const falla = q.has('asistente-falla') || /falla/i.test(m.q);
-          if (falla) setTimeout(() => this.emitir({ t: 'asistente-progreso', id: m.id, v: 'Probando con el inicio de Google activado…' }), 250);
+          if (falla) setTimeout(() => this.emitir({ t: 'asistente-progreso', id: m.id, v: 'Dictándole al Asistente…' }), 250);
           setTimeout(() => this.emitir(falla ? {
             t: 'asistente-resultado', id: m.id, ok: false,
             v: 'La tele no mostró el Asistente. En «Ver detalles» está lo que pasó.',

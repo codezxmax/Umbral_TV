@@ -311,6 +311,7 @@ h3 {
 .asistente-resultado.mal { background: rgba(255, 143, 143, .08); border-color: rgba(255, 143, 143, .35); }
 .asistente-resultado .enlace-mini { margin-top: 8px; }
 #asistente-diagnostico { display: block; margin: 10px auto 0; }
+#asistente-vincular { width: 100%; margin-top: 10px; }
 .asistente-resultado textarea {
   width: 100%;
   margin: 8px 0;

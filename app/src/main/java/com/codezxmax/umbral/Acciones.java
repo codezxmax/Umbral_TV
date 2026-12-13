@@ -143,6 +143,17 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             // se está cerrando igual
         }
         detenerNombre();
+        Voz v;
+        synchronized (this) {
+            v = voz;
+            voz = null;
+        }
+        if (v != null) {
+            // Si justo está armando un audio, se espera en otro hilo (no en el principal).
+            Thread t = new Thread(v::apagar, "umbral-voz-apagar");
+            t.setDaemon(true);
+            t.start();
+        }
     }
 
     /* ---------- nombre fijo en la red ---------- */
@@ -627,6 +638,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         boolean conTexto = !q.isEmpty();
         String bien = conTexto ? "La tele le preguntó al Asistente: «" + q + "»"
                 : "El Asistente quedó escuchando en la tele: háblale al control de la tele.";
+        String dictado = "La tele le dictó al Asistente: «" + q + "»";
         StringBuilder intentos = new StringBuilder();
         String desde = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(new java.util.Date());
         MainActivity.ejecutar("umbral.actividad()");   // si Umbral está en modo AFK, que despierte
@@ -636,77 +648,113 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 : new Intent(Intent.ACTION_ASSIST);
         String quien = resolver(directo);
         String esperado = quien.contains("/") ? quien.substring(0, quien.indexOf('/')) : "";
-        String apagado = inicioGoogleApagado();
         boolean depuracion = depuracionLista();
+        boolean puedeDictar = conTexto && control != null && control.aceptaVoz();
 
-        // Esta tele ya mostró que su Asistente necesita el inicio de Google: se activa antes de pedírselo.
-        boolean prestado = false;
-        if (apagado != null && depuracion && Store.asistenteConInicio(app)) {
-            prestado = prestarInicio(apagado, intentos);
+        // 0. En esta tele el Asistente ya mostró que solo atiende al micrófono del control: se le dicta directo.
+        boolean dictarPrimero = puedeDictar && "voz".equals(Store.asistenteVia(app));
+        if (dictarPrimero) {
+            progresoAsistente(s, id, "Dictándole al Asistente…");
+            if (dictar(q, intentos)) {
+                respuestaAsistente(s, id, true, dictado, "");
+                return;
+            }
         }
 
-        // 1. Directo desde Umbral TV
+        // 1. Directo desde Umbral TV: la búsqueda de Android (o el Asistente escuchando)
         if (lanzar(directo, quien, esperado, conTexto, intentos)) {
+            if (conTexto) Store.setAsistenteVia(app, "intent");
             respuestaAsistente(s, id, true, bien, "");
             return;
         }
-        if (!depuracion) {
-            intentos.append("adb: control por depuración apagado\n");
-            respuestaAsistente(s, id, false, "La tele no mostró el Asistente. En «Ver detalles» está lo que pasó.",
-                    diagnosticoAsistente(intentos.toString(), ""));
-            return;
+
+        // 2. Como el micrófono de la app Google TV: la tele se lo dice en voz alta por el control remoto de Google.
+        if (conTexto && !dictarPrimero) {
+            if (puedeDictar) {
+                progresoAsistente(s, id, "Dictándole al Asistente…");
+                if (dictar(q, intentos)) {
+                    Store.setAsistenteVia(app, "voz");
+                    respuestaAsistente(s, id, true, dictado, "");
+                    return;
+                }
+            } else {
+                intentos.append("voz: ").append(sinVoz()).append('\n');
+            }
         }
 
-        // 2. Por la depuración, como lo haría adb. Con texto, la búsqueda; sin texto, la tecla del Asistente
-        //    (Android la atiende como el botón del control: con los datos de lo que hay en pantalla).
-        if (conTexto) {
+        // 3. Por la depuración, como lo haría adb. Con texto, la búsqueda; sin texto, la tecla del Asistente y la
+        //    sesión de voz directa.
+        if (!depuracion) {
+            intentos.append("adb: control por depuración apagado\n");
+        } else if (conTexto) {
             if (lanzarPorAdb("am start -a android.search.action.GLOBAL_SEARCH --es query " + ControlAdb.comillas(q),
                     "am start GLOBAL_SEARCH", esperado, 6000, intentos)) {
                 respuestaAsistente(s, id, true, bien, "");
                 return;
             }
-        } else if (lanzarPorAdb("input keyevent " + KeyEvent.KEYCODE_ASSIST, "tecla Asistente", esperado, 6000, intentos)) {
-            respuestaAsistente(s, id, true, bien, "");
-            return;
-        }
-
-        // 3. La sesión del Asistente directa, sin pasar por su pantalla de búsqueda (Android 11 o más nuevo).
-        progresoAsistente(s, id, "Probando otra forma de abrir el Asistente…");
-        if (Build.VERSION.SDK_INT >= 30
-                && lanzarPorAdb("cmd voiceinteraction show", "cmd voiceinteraction show", esperado, 12000, intentos)) {
-            respuestaAsistente(s, id, true, conTexto
-                    ? "La tele abrió el Asistente, pero escuchando: dile «" + q + "» al micrófono del control de la tele."
-                    : bien, "");
-            return;
-        }
-
-        // Lo que anotó la tele hasta aquí, antes de tocar nada más.
-        String registro = registroAsistente(desde);
-
-        // 4. En algunas teles el Asistente muestra lo que encuentra dentro del inicio de Google, que Umbral tiene
-        //    desactivado para quedar como inicio. Se activa, se espera a que la tele se entere, y se prueba otra vez.
-        if (apagado != null && !prestado) {
-            progresoAsistente(s, id, "Probando con el inicio de Google activado…");
-            prestado = prestarInicio(apagado, intentos);
-            if (prestado) {
-                SystemClock.sleep(3500);   // el Asistente tarda un poco en ver que el inicio volvió
-                if (lanzar(directo, quien, esperado, conTexto, intentos)) {
-                    Store.setAsistenteConInicio(app, true);
-                    respuestaAsistente(s, id, true, bien + ". En esta tele el Asistente usa el inicio de Google: "
-                            + "Umbral TV lo activa solo mientras lo usas.", "");
-                    return;
-                }
+        } else {
+            if (lanzarPorAdb("input keyevent " + KeyEvent.KEYCODE_ASSIST, "tecla Asistente", esperado, 6000, intentos)) {
+                respuestaAsistente(s, id, true, bien, "");
+                return;
             }
-        }
-        if (prestado) {
-            devolverInicio(intentos);   // no sirvió: queda como estaba
-            Store.setAsistenteConInicio(app, false);
+            progresoAsistente(s, id, "Probando otra forma de abrir el Asistente…");
+            if (Build.VERSION.SDK_INT >= 30
+                    && lanzarPorAdb("cmd voiceinteraction show", "cmd voiceinteraction show", esperado, 12000, intentos)) {
+                respuestaAsistente(s, id, true, bien, "");
+                return;
+            }
         }
 
         progresoAsistente(s, id, "Revisando qué pasó en la tele…");
-        respuestaAsistente(s, id, false,
-                "La tele no mostró el Asistente. En «Ver detalles» está lo que pasó.",
-                diagnosticoAsistente(intentos.toString(), registro));
+        String detalle = diagnosticoAsistente(intentos.toString(), depuracion ? registroAsistente(desde) : "");
+        if (conTexto && (control == null || !control.conectado())) {
+            // En teles como esta el Asistente solo atiende al micrófono del control: falta vincular el de Google.
+            respuestaAsistente(s, id, false, "En esta tele el Asistente solo escucha al micrófono del control. "
+                    + "Para dictarle desde el celular, vincula una vez el control de Google: toca el botón y escribe "
+                    + "el código que aparezca en la tele.", detalle, "vincular");
+            return;
+        }
+        respuestaAsistente(s, id, false, conTexto && control != null && !control.aceptaVoz()
+                ? "La tele no mostró el Asistente, y no recibe voz por el control de Google. Usa el botón del "
+                + "Asistente del control de la tele. En «Ver detalles» está lo que pasó."
+                : "La tele no mostró el Asistente. En «Ver detalles» está lo que pasó.", detalle);
+    }
+
+    /** La voz de la tele, para dictarle al Asistente (se enciende la primera vez). */
+    private Voz voz;
+
+    /**
+     * La tele dice el pedido con su voz y se lo manda al Asistente por el control remoto de Google, como el micrófono
+     * de la app Google TV. Resulta si la tele abrió la sesión de voz y recibió el audio.
+     */
+    private boolean dictar(String q, StringBuilder intentos) {
+        Voz v;
+        synchronized (this) {
+            if (voz == null) voz = new Voz(app);
+            v = voz;
+        }
+        byte[] pcm = v.decir(q);
+        if (pcm == null) {
+            intentos.append("voz: ").append(v.error()).append('\n');
+            return false;
+        }
+        servicio.permitirAsistente();
+        String r = control.hablar(pcm);
+        intentos.append("voz por el control de Google (").append(pcm.length / 16).append(" ms, ").append(v.descripcion())
+                .append(") → ").append(r == null ? "la tele la recibió" : r);
+        if (r == null) {
+            SystemClock.sleep(800);
+            intentos.append(" · en pantalla: ").append(servicio.ventanaActual());
+        }
+        intentos.append('\n');
+        return r == null;
+    }
+
+    /** Por qué no se le puede dictar al Asistente por el control de Google. */
+    private String sinVoz() {
+        if (control == null) return "el control de Google no partió";
+        if (!control.conectado()) return "el control de Google no está vinculado (" + avanzado() + ")";
+        return "la tele no recibe voz por el control de Google";
     }
 
     /** Lo pide Umbral TV mismo y espera a ver si aparece. */
@@ -740,49 +788,13 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         }
     }
 
-    /* ---------- el inicio de Google, prestado al Asistente ---------- */
+    /* ---------- el inicio de Google que activaron la 0.8.4 y la 0.8.5 ---------- */
 
-    /** Inicios de Google que pueden mostrar lo que encuentra el Asistente, en el orden en que se prueban. */
-    private static final String[] INICIOS_GOOGLE = {
-            "com.google.android.tvlauncher", "com.google.android.apps.tv.launcherx", "com.google.android.leanbacklauncher"};
     private final Object prestamo = new Object();
     private volatile boolean devolviendo;
 
-    /** El primero de esos que está instalado pero desactivado (Umbral lo desactiva al instalarse), o null. */
-    private String inicioGoogleApagado() {
-        PackageManager pm = app.getPackageManager();
-        for (String p : INICIOS_GOOGLE) {
-            try {
-                if (!pm.getApplicationInfo(p, 0).enabled) return p;
-            } catch (PackageManager.NameNotFoundException | RuntimeException ignorado) {
-                // no está en esta tele
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Activa el inicio de Google mientras se usa el Asistente. Umbral sigue siendo el inicio: el servicio no tapa
-     * lo que muestre para el Asistente y lo vuelve a desactivar apenas se deja de usar.
-     */
-    private boolean prestarInicio(String paquete, StringBuilder intentos) {
-        synchronized (prestamo) {
-            try {
-                Store.setInicioPrestado(app, paquete);   // antes de activarlo: si algo se corta, se desactiva al volver
-                servicio.prestarInicio(paquete);
-                String r = adb.comando("pm enable " + paquete, 8000).trim();
-                intentos.append("adb: pm enable ").append(paquete).append(" (").append(una(r)).append(")\n");
-                if (r.contains("enabled")) return true;
-            } catch (Exception e) {
-                intentos.append("adb: pm enable: ").append(e.getMessage()).append('\n');
-            }
-        }
-        devolverInicio(intentos);
-        return false;
-    }
-
-    /** Vuelve a desactivar el inicio de Google prestado y deja a Umbral TV como inicio de la tele. */
-    private boolean devolverInicio(StringBuilder intentos) {
+    /** Vuelve a desactivar el inicio de Google que quedó activado y deja a Umbral TV como inicio de la tele. */
+    private boolean devolverInicio() {
         synchronized (prestamo) {
             String paquete = Store.inicioPrestado(app);
             if (paquete == null) return true;
@@ -791,29 +803,23 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 String inicio = app.getPackageName() + "/.MainActivity";
                 adb.comando("cmd package set-home-activity " + inicio, 8000);
                 adb.comando("cmd role add-role-holder android.app.role.HOME " + app.getPackageName(), 8000);
-                if (intentos != null) intentos.append("adb: pm disable-user ").append(paquete).append(" (").append(una(r)).append(")\n");
                 if (!r.contains("disabled")) return false;
                 Store.setInicioPrestado(app, null);
-                servicio.inicioDevuelto();
                 return true;
             } catch (Exception e) {
-                if (intentos != null) intentos.append("adb: pm disable-user: ").append(e.getMessage()).append('\n');
                 return false;
             }
         }
     }
 
-    /**
-     * Lo pide el servicio cuando se deja de usar el Asistente (o al apagar o reiniciar la tele). Si la depuración
-     * todavía no está lista, lo reintenta un rato.
-     */
+    /** Lo pide el servicio al partir o al prender la pantalla. Si la depuración todavía no está lista, reintenta un rato. */
     void devolverInicioLuego() {
         if (Store.inicioPrestado(app) == null || devolviendo) return;
         devolviendo = true;
         Thread t = new Thread(() -> {
             try {
                 for (int i = 0; i < 36 && Store.inicioPrestado(app) != null; i++) {
-                    if (depuracionLista() && devolverInicio(null)) return;
+                    if (depuracionLista() && devolverInicio()) return;
                     SystemClock.sleep(5000);
                 }
             } finally {
@@ -885,8 +891,12 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 .append(" · reconocimiento: ").append(ajusteSeguro("voice_recognition_service")).append('\n');
         d.append("Control de Google: ").append(avanzado()).append(control != null && !control.detalle().isEmpty() ? " · " + control.detalle() : "").append('\n');
         d.append("Inicios de Google: ").append(servicio.iniciosDeGoogle()).append('\n');
-        d.append("Asistente con el inicio de Google: ").append(Store.asistenteConInicio(app) ? "sí" : "no")
-                .append(Store.inicioPrestado(app) != null ? " · activado ahora: " + Store.inicioPrestado(app) : "").append('\n');
+        d.append("Voz por el control de Google: ").append(control != null && control.aceptaVoz() ? "sí" : sinVoz())
+                .append(" · lo que funcionó: ").append(Store.asistenteVia(app).isEmpty() ? "nada todavía" : Store.asistenteVia(app));
+        synchronized (this) {
+            if (voz != null) d.append(" · voz de la tele: ").append(voz.descripcion());
+        }
+        d.append('\n');
         d.append("Configuración inicial: ").append(ajusteSeguro("user_setup_complete")).append('\n');
         boolean depuracion = depuracionLista();
         d.append("Control por depuración: ").append(depuracion ? "activo" : "apagado").append('\n');
@@ -1026,9 +1036,14 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     }
 
     private static void respuestaAsistente(ServidorRemoto.Sesion s, String id, boolean ok, String texto, String detalle) {
+        respuestaAsistente(s, id, ok, texto, detalle, "");
+    }
+
+    /** accion: lo que el celular ofrece hacer al toque ("vincular": vincular el control de Google). */
+    private static void respuestaAsistente(ServidorRemoto.Sesion s, String id, boolean ok, String texto, String detalle, String accion) {
         try {
             s.enviar(new JSONObject().put("t", "asistente-resultado").put("id", id == null ? "" : id)
-                    .put("ok", ok).put("v", texto).put("detalle", detalle).toString());
+                    .put("ok", ok).put("v", texto).put("detalle", detalle).put("accion", accion).toString());
         } catch (JSONException ignorado) {
             // no pasa con estos valores
         }
