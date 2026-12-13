@@ -78,7 +78,9 @@ Toca **Asistente** en el control del celular y pídele algo: «películas de ter
 
 - 🎤 **Hablándole al celular:** tocas el micrófono y hablas, o lo mantienes apretado mientras hablas. Chrome para Android no presta el micrófono a páginas de tu red sin HTTPS, como la del control, así que se activa una sola vez: si todavía no está activado, al tocar el micrófono aparecen los pasos. Con la dirección fija, ese paso no se repite aunque la tele cambie de IP.
 - ⌨️ **Escribiendo o dictando:** con el micrófono del teclado del celular. Funciona en cualquier celular, también en iPhone.
-- 📺 **Con el control de la tele:** **Abrir en la tele** lo deja escuchando, para hablarle al micrófono del control. El botón del Asistente del control físico sigue funcionando como siempre: Umbral TV solo toma los botones Inicio y Atrás.
+- 📺 **Con el control de la tele:** **Abrir en la tele** lo deja escuchando, para hablarle al micrófono del control. El botón del Asistente del control físico lo atiende la tele: Umbral TV solo toma los botones Inicio y Atrás.
+
+🏠 En algunas teles el Asistente muestra lo que encuentra dentro del inicio de Google, que `instalar.bat` desactiva si se lo pides. Con el control por depuración activo, Umbral TV lo activa solo mientras usas el Asistente desde el celular y lo vuelve a desactivar al salir: tu inicio sigue siendo Umbral TV. Si el Asistente no aparece, toca **Diagnóstico de la tele** en la hoja del Asistente y copia lo que muestra.
 
 ### 🕹️ Control de apps
 
@@ -186,6 +188,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 - **La configuración no muestra redes Wi-Fi:** elige *Permitir ver las redes* o *Activar la ubicación* en *Configuración › Wi-Fi y red*; Android las pide para buscar redes.
 - **Elegir una red abre el Wi-Fi de Android:** en Android 11 o más nuevo, activa el control por depuración (*Ajustes › Control de apps* en el celular) para conectar desde Umbral TV.
 - **El celular no abre el control:** revisa que esté en el mismo wifi que la tele. La ventana del QR muestra otras direcciones para probar.
+- **El Asistente no aparece en la tele:** activa el control por depuración (*Ajustes › Control de apps* en el celular), que Umbral TV usa para activar el inicio de Google mientras lo usas. Si igual no aparece, copia el **Diagnóstico de la tele** de la hoja del Asistente.
 - **La tele se cambió de Wi-Fi y el control quedó desconectado:** pon el celular en la misma red que la tele y espera unos segundos; vuelve solo por la dirección fija. Si tu celular no reconoce nombres `.local` (o tiene una VPN activa), escanea el QR otra vez.
 - **Al salir de una app aparece el inicio antiguo:** abre `instalar.bat` otra vez y acepta desactivar el inicio antiguo.
 - **Olvidaste el PIN:** `adb shell pm clear com.codezxmax.umbral` (vuelve a 1234).

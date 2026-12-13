@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.8.4
+
+- **Asistente con el inicio de Google desactivado:** en algunas teles el Asistente muestra lo que encuentra dentro del inicio de Google, que `instalar.bat` desactiva si se lo pides, y sin él no aparece nada. Si el Asistente no aparece, Umbral TV activa ese inicio (con el control por depuración) y vuelve a preguntar. Si así funciona, lo recuerda: desde ahí lo activa solo mientras usas el Asistente y lo vuelve a desactivar al salir. Tu inicio sigue siendo Umbral TV.
+- Mientras la tele prueba, el celular muestra en qué va y espera más antes de darlo por perdido.
+- **Diagnóstico de la tele** en la hoja del Asistente: junta lo que sabe la tele (ventanas, teclas especiales del control, apps desactivadas y su registro) para copiarlo.
+
 ## 0.8.3
 
 - **Dirección fija para el control del celular:** la tele responde en tu red a un nombre que no cambia, como `umbral-7f3a.local`, y el control se pasa solo a él. Si la tele se cambia de Wi-Fi o le toca otra IP, el celular vuelve a conectarse sin escanear el QR de nuevo, mientras esté en la misma red. Funciona en iPhone y en Android con el sistema al día; si el celular no reconoce el nombre, el control sigue usando la IP.

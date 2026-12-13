@@ -85,16 +85,29 @@ public class UmbralService extends AccessibilityService {
     private final ArrayDeque<String> ventanas = new ArrayDeque<>();
     private static final long ASISTENTE_MS = 90_000;
     private static final long ASISTENTE_ESPERA_MS = 8_000;
+    /**
+     * Inicio de Google que Umbral activó para que el Asistente muestre lo que encuentra (en algunas teles lo
+     * muestra ahí). Mientras tanto no se tapa, y apenas se deja de usar se vuelve a desactivar.
+     */
+    private volatile String inicioPrestado;
+    /** Desde que se activó ya apareció el Asistente o el inicio de Google. */
+    private volatile boolean prestamoVisto;
+    private static final long DEVOLVER_MS = 4_000;
+    /** Últimas teclas especiales del control (no de escribir): para saber qué manda el botón del Asistente. */
+    private final ArrayDeque<String> teclas = new ArrayDeque<>();
 
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 pantallaEncendida = false;
+                if (inicioPrestado != null) handler.post(devolver);
                 Store.lock(c);
                 show(MainActivity.EXTRA_LOCK, true);   // queda lista para cuando se prenda
             } else {
                 pantallaEncendida = true;
+                // Si quedó activado el inicio de Google para el Asistente (no se alcanzó a desactivar), se desactiva.
+                if (Store.inicioPrestado(c) != null && acciones != null) acciones.devolverInicioLuego();
                 refresh();
                 if (Store.isLocked(c)) show(MainActivity.EXTRA_LOCK, true);
                 handler.post(revisar);
@@ -135,6 +148,12 @@ public class UmbralService extends AccessibilityService {
         }
     };
 
+    /** Se dejó de usar el Asistente: el inicio de Google que se activó para él vuelve a desactivarse. */
+    private final Runnable devolver = () -> {
+        Acciones a = acciones;
+        if (a != null && inicioPrestado != null) a.devolverInicioLuego();
+    };
+
     /** Pasada la espera del Asistente: si lo que quedó es el inicio de Android TV (y no una búsqueda), vuelve Umbral. */
     private final Runnable trasAsistente = () -> {
         String v = ventana;
@@ -165,6 +184,7 @@ public class UmbralService extends AccessibilityService {
         try {
             acciones = new Acciones(this);
             acciones.iniciar();
+            if (Store.inicioPrestado(this) != null) acciones.devolverInicioLuego();
         } catch (RuntimeException e) {
             acciones = null;
         }
@@ -186,6 +206,17 @@ public class UmbralService extends AccessibilityService {
         anotar(pkg, clase);
         if (isOverlay(pkg)) return;   // teclados y avisos del sistema no cambian nada
         ventana = pkg + "/" + clase;
+        boolean inicioAjeno = STOCK_LAUNCHERS.contains(pkg) || otherHomes.contains(pkg + "/" + clase);
+        if (inicioPrestado != null) {
+            if (inicioAjeno || ASSISTANT.equals(pkg)) {
+                prestamoVisto = true;
+                handler.removeCallbacks(devolver);
+            } else if (prestamoVisto) {
+                // Quedó otra cosa adelante (Umbral, o la app que se eligió en los resultados).
+                handler.removeCallbacks(devolver);
+                handler.postDelayed(devolver, DEVOLVER_MS);
+            }
+        }
         String prev = previous;
         previous = pkg;
         if (acciones != null) {
@@ -202,7 +233,12 @@ public class UmbralService extends AccessibilityService {
             return;
         }
 
-        onStockHome = STOCK_LAUNCHERS.contains(pkg) || otherHomes.contains(pkg + "/" + clase);
+        onStockHome = inicioAjeno;
+        if (onStockHome && inicioPrestado != null) {
+            // Umbral lo activó para el Asistente: lo que muestre (sus resultados) se deja.
+            onStockHome = false;
+            return;
+        }
         if (onStockHome) {
             // Una búsqueda por voz que el inicio de Android TV muestre después del Asistente se deja,
             // y también lo que muestre justo después de que Umbral le pidió algo al Asistente.
@@ -244,6 +280,9 @@ public class UmbralService extends AccessibilityService {
     /** Botón Inicio del control: abre Umbral. */
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && teclaEspecial(event.getKeyCode())) {
+            anotarTecla(event);
+        }
         if (event.getKeyCode() != KeyEvent.KEYCODE_HOME) return false;
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
             show(currentExtra(), true);
@@ -261,6 +300,7 @@ public class UmbralService extends AccessibilityService {
         handler.removeCallbacks(check);
         handler.removeCallbacks(trasAsistente);
         handler.removeCallbacks(revisar);
+        handler.removeCallbacks(devolver);
         if (acciones != null) {
             acciones.detener();
             acciones = null;
@@ -348,6 +388,26 @@ public class UmbralService extends AccessibilityService {
                 || c.contains("katniss");
     }
 
+    /**
+     * Teclas de funciones de la tele (Buscar, Asistente, Guía, colores…), nunca las de escribir: para saber qué
+     * manda el botón del Asistente del control.
+     */
+    private static boolean teclaEspecial(int k) {
+        return k == KeyEvent.KEYCODE_SEARCH || k == KeyEvent.KEYCODE_UNKNOWN
+                || (k >= KeyEvent.KEYCODE_F1 && k <= KeyEvent.KEYCODE_F12)
+                || (k >= KeyEvent.KEYCODE_GUIDE && k <= KeyEvent.KEYCODE_APP_SWITCH)
+                || k >= KeyEvent.KEYCODE_LANGUAGE_SWITCH;
+    }
+
+    private void anotarTecla(KeyEvent e) {
+        String linea = new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date()) + " "
+                + KeyEvent.keyCodeToString(e.getKeyCode()) + " (control " + e.getDeviceId() + ", código " + e.getScanCode() + ")";
+        synchronized (teclas) {
+            teclas.addLast(linea);
+            while (teclas.size() > 8) teclas.removeFirst();
+        }
+    }
+
     private void anotar(String pkg, String clase) {
         String linea = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(new Date()) + " " + pkg + "/" + clase;
         synchronized (ventanas) {
@@ -363,6 +423,33 @@ public class UmbralService extends AccessibilityService {
         long ahora = SystemClock.uptimeMillis();
         asistenteHasta = ahora + ASISTENTE_MS;
         asistenteEspera = ahora + ASISTENTE_ESPERA_MS;
+    }
+
+    /**
+     * Umbral activó el inicio de Google para el Asistente: mientras se use, lo que muestre no se tapa con Umbral.
+     * Se llama desde otro hilo.
+     */
+    void prestarInicio(String paquete) {
+        prestamoVisto = false;
+        inicioPrestado = paquete;
+        handler.post(() -> {
+            handler.removeCallbacks(devolver);
+            handler.removeCallbacks(trasAsistente);
+        });
+    }
+
+    /** El inicio de Google ya quedó desactivado otra vez. */
+    void inicioDevuelto() {
+        inicioPrestado = null;
+        prestamoVisto = false;
+        handler.post(() -> handler.removeCallbacks(devolver));
+    }
+
+    /** Últimas teclas especiales del control, con la hora. */
+    List<String> ultimasTeclas() {
+        synchronized (teclas) {
+            return new ArrayList<>(teclas);
+        }
     }
 
     /** "paquete/clase" de lo que se ve ahora en la tele. */

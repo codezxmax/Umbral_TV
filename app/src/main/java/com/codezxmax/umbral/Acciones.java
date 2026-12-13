@@ -417,6 +417,9 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             case "asistente":
                 asistente(s, m.optString("q", ""), m.optString("id", ""));
                 break;
+            case "asistente-diagnostico":
+                diagnosticoPedido(s, m.optString("id", ""));
+                break;
             default:
                 break;
         }
@@ -622,58 +625,185 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
 
     private void probarAsistente(ServidorRemoto.Sesion s, String id, String q) {
         boolean conTexto = !q.isEmpty();
+        String bien = conTexto ? "La tele le preguntó al Asistente: «" + q + "»"
+                : "El Asistente quedó escuchando en la tele: háblale al control de la tele.";
         StringBuilder intentos = new StringBuilder();
-        String antes = servicio.ventanaActual();
-        servicio.permitirAsistente();
         MainActivity.ejecutar("umbral.actividad()");   // si Umbral está en modo AFK, que despierte
 
-        // 1. Directo desde Umbral TV
         Intent directo = conTexto
                 ? new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).putExtra(SearchManager.QUERY, q)
                 : new Intent(Intent.ACTION_ASSIST);
         String quien = resolver(directo);
         String esperado = quien.contains("/") ? quien.substring(0, quien.indexOf('/')) : "";
-        intentos.append(conTexto ? "GLOBAL_SEARCH" : "ASSIST").append(" → ").append(quien);
-        if (iniciar(directo)) {
-            String quedo = esperarAsistente(antes, esperado);
-            intentos.append(" → ").append(quedo).append('\n');
-            if (resulto(quedo)) {
-                respuestaAsistente(s, id, true, conTexto ? "La tele le preguntó al Asistente: «" + q + "»"
-                        : "El Asistente quedó escuchando en la tele: háblale al control de la tele.", "");
-                return;
-            }
-        } else {
-            intentos.append(" → no se pudo abrir\n");
+        String apagado = inicioGoogleApagado();
+        boolean depuracion = depuracionLista();
+
+        // Esta tele ya mostró que su Asistente necesita el inicio de Google: se activa antes de pedírselo.
+        boolean prestado = false;
+        if (apagado != null && depuracion && Store.asistenteConInicio(app)) {
+            prestado = prestarInicio(apagado, intentos);
+        }
+
+        // 1. Directo desde Umbral TV
+        if (lanzar(directo, quien, esperado, conTexto, intentos)) {
+            respuestaAsistente(s, id, true, bien, "");
+            return;
         }
 
         // 2. Como lo hace adb (si el control por depuración está activo): Android lo deja sí o sí
-        if (adb != null && adb.puedeInstalar()) {
-            servicio.permitirAsistente();
-            antes = servicio.ventanaActual();
-            String cmd = conTexto
-                    ? "am start -a android.search.action.GLOBAL_SEARCH --es query " + ControlAdb.comillas(q)
-                    : "input keyevent " + KeyEvent.KEYCODE_SEARCH;
-            try {
-                String r = adb.comando(cmd, 6000).trim();
-                intentos.append("adb: ").append(cmd.startsWith("am") ? "am start GLOBAL_SEARCH" : "tecla Buscar");
-                if (!r.isEmpty()) intentos.append(" (").append(r.replaceAll("\\s+", " ")).append(')');
-                String quedo = esperarAsistente(antes, esperado);
-                intentos.append(" → ").append(quedo).append('\n');
-                if (resulto(quedo)) {
-                    respuestaAsistente(s, id, true, conTexto ? "La tele le preguntó al Asistente: «" + q + "»"
-                            : "El Asistente quedó escuchando en la tele: háblale al control de la tele.", "");
-                    return;
-                }
-            } catch (Exception e) {
-                intentos.append("adb: ").append(e.getMessage()).append('\n');
+        if (depuracion) {
+            if (lanzarPorAdb(q, esperado, intentos)) {
+                respuestaAsistente(s, id, true, bien, "");
+                return;
             }
         } else {
             intentos.append("adb: control por depuración apagado\n");
         }
 
+        // 3. En algunas teles el Asistente muestra lo que encuentra dentro del inicio de Google, que Umbral tiene
+        //    desactivado para quedar como inicio. Se activa solo mientras se usa el Asistente.
+        if (apagado != null && depuracion && !prestado) {
+            progresoAsistente(s, id, "Probando con el inicio de Google activado…");
+            prestado = prestarInicio(apagado, intentos);
+            if (prestado && lanzar(directo, quien, esperado, conTexto, intentos)) {
+                Store.setAsistenteConInicio(app, true);
+                respuestaAsistente(s, id, true, bien + ". En esta tele el Asistente usa el inicio de Google: "
+                        + "Umbral TV lo activa solo mientras lo usas.", "");
+                return;
+            }
+        }
+        if (prestado) {
+            devolverInicio(intentos);   // no sirvió: queda como estaba
+            Store.setAsistenteConInicio(app, false);
+        }
+
+        progresoAsistente(s, id, "Revisando qué pasó en la tele…");
         respuestaAsistente(s, id, false,
                 "La tele no mostró el Asistente. En «Ver detalles» está lo que pasó.",
                 diagnosticoAsistente(intentos.toString()));
+    }
+
+    /** Lo pide Umbral TV mismo y espera a ver si aparece. */
+    private boolean lanzar(Intent pedido, String quien, String esperado, boolean conTexto, StringBuilder intentos) {
+        servicio.permitirAsistente();
+        String antes = servicio.ventanaActual();
+        intentos.append(conTexto ? "GLOBAL_SEARCH" : "ASSIST").append(" → ").append(quien);
+        if (!iniciar(new Intent(pedido))) {
+            intentos.append(" → no se pudo abrir\n");
+            return false;
+        }
+        String quedo = esperarAsistente(antes, esperado);
+        intentos.append(" → ").append(quedo).append('\n');
+        return resulto(quedo);
+    }
+
+    /** Lo mismo, pero por la depuración: como si se escribiera en adb. */
+    private boolean lanzarPorAdb(String q, String esperado, StringBuilder intentos) {
+        servicio.permitirAsistente();
+        String antes = servicio.ventanaActual();
+        String cmd = !q.isEmpty()
+                ? "am start -a android.search.action.GLOBAL_SEARCH --es query " + ControlAdb.comillas(q)
+                : "input keyevent " + KeyEvent.KEYCODE_SEARCH;
+        try {
+            String r = adb.comando(cmd, 6000).trim();
+            intentos.append("adb: ").append(cmd.startsWith("am") ? "am start GLOBAL_SEARCH" : "tecla Buscar");
+            if (!r.isEmpty()) intentos.append(" (").append(una(r)).append(')');
+            String quedo = esperarAsistente(antes, esperado);
+            intentos.append(" → ").append(quedo).append('\n');
+            return resulto(quedo);
+        } catch (Exception e) {
+            intentos.append("adb: ").append(e.getMessage()).append('\n');
+            return false;
+        }
+    }
+
+    /* ---------- el inicio de Google, prestado al Asistente ---------- */
+
+    /** Inicios de Google que pueden mostrar lo que encuentra el Asistente, en el orden en que se prueban. */
+    private static final String[] INICIOS_GOOGLE = {
+            "com.google.android.tvlauncher", "com.google.android.apps.tv.launcherx", "com.google.android.leanbacklauncher"};
+    private final Object prestamo = new Object();
+    private volatile boolean devolviendo;
+
+    /** El primero de esos que está instalado pero desactivado (Umbral lo desactiva al instalarse), o null. */
+    private String inicioGoogleApagado() {
+        PackageManager pm = app.getPackageManager();
+        for (String p : INICIOS_GOOGLE) {
+            try {
+                if (!pm.getApplicationInfo(p, 0).enabled) return p;
+            } catch (PackageManager.NameNotFoundException | RuntimeException ignorado) {
+                // no está en esta tele
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Activa el inicio de Google mientras se usa el Asistente. Umbral sigue siendo el inicio: el servicio no tapa
+     * lo que muestre para el Asistente y lo vuelve a desactivar apenas se deja de usar.
+     */
+    private boolean prestarInicio(String paquete, StringBuilder intentos) {
+        synchronized (prestamo) {
+            try {
+                Store.setInicioPrestado(app, paquete);   // antes de activarlo: si algo se corta, se desactiva al volver
+                servicio.prestarInicio(paquete);
+                String r = adb.comando("pm enable " + paquete, 8000).trim();
+                intentos.append("adb: pm enable ").append(paquete).append(" (").append(una(r)).append(")\n");
+                if (r.contains("enabled")) return true;
+            } catch (Exception e) {
+                intentos.append("adb: pm enable: ").append(e.getMessage()).append('\n');
+            }
+        }
+        devolverInicio(intentos);
+        return false;
+    }
+
+    /** Vuelve a desactivar el inicio de Google prestado y deja a Umbral TV como inicio de la tele. */
+    private boolean devolverInicio(StringBuilder intentos) {
+        synchronized (prestamo) {
+            String paquete = Store.inicioPrestado(app);
+            if (paquete == null) return true;
+            try {
+                String r = adb.comando("pm disable-user --user 0 " + paquete, 8000).trim();
+                String inicio = app.getPackageName() + "/.MainActivity";
+                adb.comando("cmd package set-home-activity " + inicio, 8000);
+                adb.comando("cmd role add-role-holder android.app.role.HOME " + app.getPackageName(), 8000);
+                if (intentos != null) intentos.append("adb: pm disable-user ").append(paquete).append(" (").append(una(r)).append(")\n");
+                if (!r.contains("disabled")) return false;
+                Store.setInicioPrestado(app, null);
+                servicio.inicioDevuelto();
+                return true;
+            } catch (Exception e) {
+                if (intentos != null) intentos.append("adb: pm disable-user: ").append(e.getMessage()).append('\n');
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Lo pide el servicio cuando se deja de usar el Asistente (o al apagar o reiniciar la tele). Si la depuración
+     * todavía no está lista, lo reintenta un rato.
+     */
+    void devolverInicioLuego() {
+        if (Store.inicioPrestado(app) == null || devolviendo) return;
+        devolviendo = true;
+        Thread t = new Thread(() -> {
+            try {
+                for (int i = 0; i < 36 && Store.inicioPrestado(app) != null; i++) {
+                    if (depuracionLista() && devolverInicio(null)) return;
+                    SystemClock.sleep(5000);
+                }
+            } finally {
+                devolviendo = false;
+            }
+        }, "umbral-inicio-devolver");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static String una(String r) {
+        String u = r.replaceAll("\\s+", " ").trim();
+        return u.length() > 160 ? u.substring(0, 160) + "…" : u;
     }
 
     /**
@@ -727,11 +857,84 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         d.append("VOICE_COMMAND: ").append(resolver(new Intent(Intent.ACTION_VOICE_COMMAND))).append('\n');
         d.append("Asistente: ").append(ajusteSeguro("assistant")).append(" · voz: ").append(ajusteSeguro("voice_interaction_service")).append('\n');
         d.append("Inicios de Google: ").append(servicio.iniciosDeGoogle()).append('\n');
-        d.append("Control por depuración: ").append(adb != null && adb.puedeInstalar() ? "activo" : "apagado").append('\n');
-        d.append("Intentos:\n").append(intentos);
+        d.append("Asistente con el inicio de Google: ").append(Store.asistenteConInicio(app) ? "sí" : "no")
+                .append(Store.inicioPrestado(app) != null ? " · activado ahora: " + Store.inicioPrestado(app) : "").append('\n');
+        d.append("Configuración inicial: ").append(ajusteSeguro("user_setup_complete")).append('\n');
+        boolean depuracion = depuracionLista();
+        d.append("Control por depuración: ").append(depuracion ? "activo" : "apagado").append('\n');
+        if (!intentos.isEmpty()) d.append("Intentos:\n").append(intentos);
         d.append("Ventanas:\n");
         for (String v : servicio.ultimasVentanas()) d.append("  ").append(v).append('\n');
+        List<String> teclas = servicio.ultimasTeclas();
+        d.append("Teclas del control:").append(teclas.isEmpty() ? " ninguna especial\n" : "\n");
+        for (String t : teclas) d.append("  ").append(t).append('\n');
+        if (depuracion) {
+            d.append("Desactivadas: ").append(paquetesDesactivados()).append('\n');
+            d.append("Registro:\n").append(registroAsistente()).append('\n');
+        }
         return d.toString().trim();
+    }
+
+    /** Apps desactivadas en la tele (por la depuración). */
+    private String paquetesDesactivados() {
+        try {
+            String r = adb.comando("pm list packages -d", 8000);
+            List<String> l = new ArrayList<>();
+            for (String linea : r.split("\n")) {
+                String p = linea.trim();
+                if (p.startsWith("package:")) l.add(p.substring(8));
+            }
+            if (l.isEmpty()) return "ninguna";
+            java.util.Collections.sort(l);
+            String todo = android.text.TextUtils.join(", ", l.subList(0, Math.min(l.size(), 30)));
+            return l.size() > 30 ? todo + " (y " + (l.size() - 30) + " más)" : todo;
+        } catch (Exception e) {
+            return "? (" + e.getMessage() + ")";
+        }
+    }
+
+    /** Lo último que anotó la tele en su registro sobre el Asistente, las búsquedas y los inicios (por la depuración). */
+    private String registroAsistente() {
+        try {
+            String r = adb.comando("logcat -d -v time -t 4000 2>/dev/null | grep -iE "
+                    + "'katniss|tvsearch|tvlauncher|launcherx|setupwraith|globalsearch|searchmanager|voiceinteract|assist|START u0' "
+                    + "| tail -n 30 | cut -c 1-200", 10000).trim();
+            if (r.isEmpty()) return "  (vacío)";
+            StringBuilder b = new StringBuilder();
+            for (String linea : r.split("\n")) b.append("  ").append(linea.trim()).append('\n');
+            return b.toString().replaceAll("\\s+$", "");
+        } catch (Exception e) {
+            return "  no se pudo leer: " + e.getMessage();
+        }
+    }
+
+    /** El celular pidió el diagnóstico del Asistente (desde la hoja del Asistente). */
+    private void diagnosticoPedido(ServidorRemoto.Sesion s, String id) {
+        Thread t = new Thread(() -> {
+            String d;
+            try {
+                d = diagnosticoAsistente("");
+            } catch (RuntimeException e) {
+                d = "No se pudo armar el diagnóstico: " + e.getMessage();
+            }
+            try {
+                s.enviar(new JSONObject().put("t", "asistente-diagnostico").put("id", id == null ? "" : id)
+                        .put("detalle", d).toString());
+            } catch (JSONException ignorado) {
+                // no pasa con estos valores
+            }
+        }, "umbral-asistente-diagnostico");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Cómo va el pedido, para que el celular no lo dé por perdido mientras la tele sigue probando. */
+    private static void progresoAsistente(ServidorRemoto.Sesion s, String id, String texto) {
+        try {
+            s.enviar(new JSONObject().put("t", "asistente-progreso").put("id", id == null ? "" : id).put("v", texto).toString());
+        } catch (JSONException ignorado) {
+            // no pasa con estos valores
+        }
     }
 
     private String ajusteSeguro(String nombre) {

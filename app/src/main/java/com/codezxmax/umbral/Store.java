@@ -147,6 +147,26 @@ final class Store {
         return t;
     }
 
+    /** En esta tele el Asistente muestra lo que encuentra dentro del inicio de Google (que Umbral tiene desactivado). */
+    static boolean asistenteConInicio(Context c) {
+        return prefs(c).getBoolean("asistenteInicio", false);
+    }
+
+    static void setAsistenteConInicio(Context c, boolean si) {
+        prefs(c).edit().putBoolean("asistenteInicio", si).apply();
+    }
+
+    /** Inicio de Google que Umbral activó mientras se usa el Asistente, para volver a desactivarlo (o null). */
+    static String inicioPrestado(Context c) {
+        return prefs(c).getString("inicioPrestado", null);
+    }
+
+    static void setInicioPrestado(Context c, String paquete) {
+        // commit: si Umbral se cae justo después, al volver sabe que tiene que desactivarlo
+        if (paquete == null) prefs(c).edit().remove("inicioPrestado").commit();
+        else prefs(c).edit().putString("inicioPrestado", paquete).commit();
+    }
+
     /** Nombre fijo de la tele en la red ("umbral-7f3a"): no cambia aunque la tele cambie de Wi-Fi o de IP. */
     static synchronized String nombreRed(Context c) {
         String n = prefs(c).getString("nombreRed", null);

@@ -210,6 +210,12 @@
       case 'asistente-resultado':
         asistente.respuesta(m);
         break;
+      case 'asistente-progreso':
+        asistente.progreso(m);
+        break;
+      case 'asistente-diagnostico':
+        asistente.diagnostico(m);
+        break;
       default:
         break;
     }
@@ -358,12 +364,17 @@
     let fallo = '';
     let pendiente = '';
     let espera = 0;
+    let diagnosticoId = '';
+    // La tele puede tardar: prueba de varias formas antes de contestar (y avisa cómo va).
+    const ESPERA_MS = 45000;
 
     $('#asistente-voz').hidden = !Reconocedor;
     if (Reconocedor) $('#asistente-texto').textContent = 'La respuesta aparece en la tele. También puedes escribirlo o dictarlo con el teclado:';
     $('#ayuda-chrome').hidden = !chromeAndroid;
     $('#ayuda-otro').hidden = chromeAndroid;
     $('#asistente-origen').value = location.origin;
+    // Con la dirección fija (umbral-….local) la casilla no hay que cambiarla aunque la tele cambie de Wi-Fi.
+    if (/\.local$/i.test(location.hostname)) $('#asistente-nota-origen').textContent = 'Esta dirección no cambia aunque la tele se cambie de Wi-Fi.';
 
     const vv = window.visualViewport;
     // Con el teclado del celular abierto, la hoja queda justo encima de él (y no tapada).
@@ -405,13 +416,41 @@
       vibrar();
       pendiente = id;
       mostrarResultado(texto ? `Preguntándole al Asistente: «${texto}»…` : 'Abriendo el Asistente en la tele…');
+      esperar(id);
+      return true;
+    }
+
+    function esperar(id) {
       clearTimeout(espera);
       espera = setTimeout(() => {
         if (pendiente !== id) return;
         pendiente = '';
         mostrarResultado('La tele no respondió. Revisa que esté prendida y con Umbral TV 0.8.2 o más nuevo.', true);
-      }, 15000);
-      return true;
+      }, ESPERA_MS);
+    }
+
+    /** La tele sigue probando: cuenta en qué va. */
+    function progreso(m) {
+      if (!m.id || m.id !== pendiente) return;
+      mostrarResultado(m.v);
+      esperar(m.id);
+    }
+
+    /** Pide a la tele lo que sabe del Asistente, para copiarlo. */
+    function pedirDiagnostico() {
+      const id = `d${Date.now().toString(36)}`;
+      if (!enviar({ t: 'asistente-diagnostico', id })) return;
+      diagnosticoId = id;
+      mostrarResultado('Pidiéndole el diagnóstico a la tele…');
+    }
+
+    function diagnostico(m) {
+      if (!m.id || m.id !== diagnosticoId) return;
+      diagnosticoId = '';
+      if (capa.hidden) capa.hidden = false;
+      mostrarResultado('Diagnóstico de la tele:', false, m.detalle);
+      $('#asistente-detalle').hidden = false;
+      $('#asistente-ver-detalle').textContent = 'Ocultar detalles';
     }
 
     /** Lo que contestó la tele. */
@@ -545,6 +584,10 @@
       callar(true);
       pedir('');
     });
+    $('#asistente-diagnostico').addEventListener('click', () => {
+      vibrar();
+      pedirDiagnostico();
+    });
     $('#asistente-ver-detalle').addEventListener('click', () => {
       const d = $('#asistente-detalle');
       d.hidden = !d.hidden;
@@ -563,7 +606,7 @@
       aviso(ok ? 'Copiado.' : 'Mantén apretado el texto para copiarlo.');
     }));
 
-    return { respuesta };
+    return { respuesta, progreso, diagnostico };
   })();
 
   /* ---------- teclado: lo que se escribe aparece al tiro en la tele ---------- */
@@ -943,8 +986,17 @@
           setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'conectado', adbRapido: true, manejaApps: true }), 1500);
         }
         if (m.t === 'adb-desactivar') this.emitir({ t: 'estado', ...est, adb: 'apagado' });
+        if (m.t === 'asistente-diagnostico') {
+          setTimeout(() => this.emitir({
+            t: 'asistente-diagnostico', id: m.id,
+            detalle: 'Umbral TV 0.8.4 · Android 11 (30) · Caixun C55\nInicios de Google: com.google.android.tvlauncher (desactivado)\n'
+              + 'Control por depuración: activo\nVentanas:\n  17:01:12.785 com.netflix.ninja/com.netflix.ninja.MainActivity\n'
+              + 'Teclas del control:\n  17:02:01 KEYCODE_SEARCH (control 5, código 217)',
+          }), 400);
+        }
         if (m.t === 'asistente') {
           const falla = q.has('asistente-falla') || /falla/i.test(m.q);
+          if (falla) setTimeout(() => this.emitir({ t: 'asistente-progreso', id: m.id, v: 'Probando con el inicio de Google activado…' }), 250);
           setTimeout(() => this.emitir(falla ? {
             t: 'asistente-resultado', id: m.id, ok: false,
             v: 'La tele no mostró el Asistente. En «Ver detalles» está lo que pasó.',
@@ -953,7 +1005,7 @@
           } : {
             t: 'asistente-resultado', id: m.id, ok: true,
             v: m.q ? `La tele le preguntó al Asistente: «${m.q}»` : 'El Asistente quedó escuchando en la tele: háblale al control de la tele.',
-          }), 600);
+          }), falla ? 1200 : 600);
         }
         if (m.t === 'codigo') setTimeout(() => this.emitir({ t: 'aviso', v: '¡Listo! El control avanzado quedó vinculado.' }), 300);
         if (m.t === 'ciudad-buscar') {
