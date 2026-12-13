@@ -1089,8 +1089,9 @@
     permiso: ['', 'Falta aceptar en la tele', ''],
     conectado: ['ok', 'Activo', 'Las flechas, los números y el teclado funcionan en todas las apps.'],
     rapido: ['ok', 'Activo · modo rápido', 'Cada tecla llega al instante a cualquier app.'],
-    'sin-depuracion': ['mal', 'La depuración por red está apagada', ''],
+    'sin-depuracion': ['mal', 'La depuración por red está apagada', 'Umbral TV intenta prenderla sola. Si no puede, actívala en la tele:'],
     error: ['mal', 'No se aceptó en la tele', 'La tele no recibió el permiso. Toca Reintentar y acepta el aviso con el control de la tele.'],
+    olvido: ['mal', 'La tele olvidó el permiso', 'Toca Reintentar y acepta el aviso en la tele. Marca «Permitir siempre» para que no vuelva a preguntar.'],
   };
 
   const GOOGLE = {
@@ -1115,15 +1116,20 @@
 
   function pintarAdb() {
     const el = $('#metodo-adb');
-    const firma = `${estado.adb}|${estado.adbRapido}`;
+    const firma = `${estado.adb}|${estado.adbRapido}|${estado.avanzado}`;
     $('#animaciones').classList.toggle('apagado', estado.adb !== 'conectado');
     if (el.dataset.firma === firma) return;
     el.dataset.firma = firma;
     const clave = estado.adb === 'conectado' && estado.adbRapido ? 'rapido' : estado.adb;
     const [clase, titulo, texto] = ADB[clave] || ADB.apagado;
-    let html = '<h4>Por depuración <small>RECOMENDADO</small></h4>' +
-      `<div class="estado-v ${clase}">${titulo}</div>`;
+    // Con el control de Google vinculado, las apps y el Asistente funcionan sin la depuración: queda como opcional.
+    const opcional = estado.avanzado === 'vinculado';
+    let html = `<h4>Por depuración <small>${opcional ? 'OPCIONAL' : 'RECOMENDADO'}</small></h4>` +
+      `<div class="estado-v ${opcional && clase === 'mal' ? 'gris' : clase}">${titulo}</div>`;
     if (texto) html += `<div class="texto-v">${texto}</div>`;
+    if (opcional && estado.adb !== 'conectado') {
+      html += '<div class="texto-v">Con el control de Google vinculado no hace falta: solo sirve para que las actualizaciones se instalen sin preguntar y para algunos ajustes.</div>';
+    }
     if (estado.adb === 'permiso') {
       html += '<div class="pide">La tele está preguntando <b>«¿Permitir la depuración?»</b>. Marca <b>«Permitir siempre»</b> y acepta con el control de la tele.</div>';
     }
@@ -1134,7 +1140,7 @@
     }
     if (estado.adb === 'apagado' || !estado.adb) {
       html += '<button class="b primario" data-adb="activar">Activar</button>';
-    } else if (estado.adb === 'sin-depuracion' || estado.adb === 'error') {
+    } else if (estado.adb === 'sin-depuracion' || estado.adb === 'error' || estado.adb === 'olvido') {
       html += '<div class="dos"><button class="b primario" data-adb="activar">Reintentar</button><button class="b" data-adb="desactivar">Desactivar</button></div>';
     } else {
       html += '<button class="b" data-adb="desactivar">Desactivar</button>';

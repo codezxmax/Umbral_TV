@@ -128,8 +128,11 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         control.iniciar();
         adb = new ControlAdb(this::hosts, () -> Certificado.cargarOCrear(carpeta, "Umbral TV"),
                 () -> app.getApplicationInfo().sourceDir, "umbral-tv@tele", this::adbCambio);
+        adb.recordarPermiso(() -> Store.adbLlaveConocida(app), () -> Store.setAdbLlaveConocida(app, true));
         adb.iniciar(Store.adbActivo(app));
         iniciarNombre();
+        vigilarDepuracion();
+        if (Store.adbActivo(app)) principal.postDelayed(() -> revivirDepuracion("al partir Umbral TV"), 4000);
         activa = this;
     }
 
@@ -143,6 +146,14 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             // se está cerrando igual
         }
         detenerNombre();
+        if (vigiaDepuracion != null) {
+            try {
+                app.getContentResolver().unregisterContentObserver(vigiaDepuracion);
+            } catch (RuntimeException ignorado) {
+                // ya no estaba
+            }
+            vigiaDepuracion = null;
+        }
         Voz v;
         synchronized (this) {
             v = voz;
@@ -360,6 +371,8 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             case "adb-activar":
                 avisarConexion = true;
                 Store.setAdbActivo(app, true);
+                ultimoRevivir = -1_000_000L;   // si la tele la apagó, se prende antes de conectar
+                revivirDepuracion("al tocar Activar en el celular");
                 adb.activar();
                 aviso(s, "Mira la tele: si pregunta «¿Permitir la depuración?», marca «Permitir siempre» y acepta con el control de la tele.");
                 difundir(estado());
@@ -916,6 +929,11 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             d.append("Último pedido:\n").append(ultimoPedido);
         }
         if (!ultimaVoz.isEmpty()) d.append("Última voz del celular: ").append(ultimaVoz).append('\n');
+        d.append("Depuración ahora: ").append(Depuracion.resumen(app)).append(" · llave aceptada antes: ")
+                .append(Store.adbLlaveConocida(app) ? "sí" : "no").append('\n');
+        if (!propiedadesAdb.isEmpty()) d.append("Propiedades: ").append(propiedadesAdb).append('\n');
+        String historial = Store.historialAdb(app);
+        if (!historial.isEmpty()) d.append("Historial de la depuración:\n").append(sangria(historial)).append('\n');
         d.append("Ventanas:\n");
         for (String v : servicio.ultimasVentanas()) d.append("  ").append(v).append('\n');
         List<String> teclas = servicio.ultimasTeclas();
@@ -1269,16 +1287,126 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     }
 
     private void adbCambio(ControlAdb.Estado e) {
+        String detalle = adb == null ? "" : adb.detalle();
+        anotarAdb(e.name().toLowerCase(Locale.ROOT).replace('_', ' ') + (detalle.isEmpty() || e == ControlAdb.Estado.CONECTADO ? "" : " (" + detalle + ")"));
+        // Con el control de Google vinculado, la depuración es opcional: no se insiste con avisos.
+        boolean google = control != null && control.conectado();
         if (e == ControlAdb.Estado.PERMISO) {
             difundir(avisoJson("La tele está preguntando «¿Permitir la depuración?»: marca «Permitir siempre» y acepta con el control de la tele."));
-        } else if (e == ControlAdb.Estado.CONECTADO && avisarConexion) {
-            avisarConexion = false;
-            difundir(avisoJson(adb.rapido() ? "Listo: ya puedes manejar todas las apps desde el celular, en modo rápido."
-                    : "Listo: ya puedes manejar todas las apps desde el celular."));
+        } else if (e == ControlAdb.Estado.CONECTADO) {
+            if (avisarConexion) {
+                avisarConexion = false;
+                difundir(avisoJson(adb.rapido() ? "Listo: ya puedes manejar todas las apps desde el celular, en modo rápido."
+                        : "Listo: ya puedes manejar todas las apps desde el celular."));
+            }
+            prepararDepuracion();
         } else if (e == ControlAdb.Estado.SIN_DEPURACION && adb != null && adb.activo()) {
-            difundir(avisoJson("La tele no tiene la depuración por red encendida. Mira cómo activarla en Ajustes del celular."));
+            if (!google) difundir(avisoJson("La tele apagó la depuración. Umbral TV intenta prenderla sola; si no puede, mira cómo en Ajustes del celular."));
+            revivirDepuracion("la depuración no responde");
+        } else if (e == ControlAdb.Estado.OLVIDO && !google) {
+            difundir(avisoJson("La tele olvidó el permiso de depuración. Si lo necesitas, toca Reintentar en Ajustes › Control de apps y acepta en la tele marcando «Permitir siempre»."));
         }
         difundir(estado());
+    }
+
+    /* ---------- que la depuración no se apague ---------- */
+
+    private volatile long ultimoRevivir = -1_000_000L;
+    private volatile long ultimoReinicioAdbd = -10_000_000L;
+    private android.database.ContentObserver vigiaDepuracion;
+    private volatile String propiedadesAdb = "";
+
+    private void anotarAdb(String que) {
+        String hora = new java.text.SimpleDateFormat("dd/MM HH:mm:ss", Locale.ROOT).format(new java.util.Date());
+        long encendida = SystemClock.elapsedRealtime() / 60000;
+        Store.anotarAdb(app, hora + " " + que + " · tele prendida hace " + encendida + " min");
+    }
+
+    /**
+     * Ya conectada: se da permiso para volver a prender la depuración si la tele la apaga, y recuerda cómo están
+     * sus ajustes ahora que funciona.
+     */
+    private void prepararDepuracion() {
+        Thread t = new Thread(() -> {
+            try {
+                if (!Depuracion.puedeCambiar(app)) {
+                    String r = adb.comando("pm grant " + app.getPackageName() + " " + Depuracion.PERMISO, 8000).trim();
+                    anotarAdb(Depuracion.puedeCambiar(app) ? "Umbral TV puede volver a prender la depuración"
+                            : "la tele no dio permiso para volver a prender la depuración" + (r.isEmpty() ? "" : " (" + una(r) + ")"));
+                }
+                String filtro = " | grep -iE 'adb|develop|debug'";
+                JSONObject recordados = new JSONObject()
+                        .put("global", Depuracion.encendidos(adb.comando("settings list global" + filtro, 8000)))
+                        .put("secure", Depuracion.encendidos(adb.comando("settings list secure" + filtro, 8000)));
+                Store.setAdbAjustes(app, recordados.toString());
+                propiedadesAdb = una(adb.comando("getprop | grep -iE 'adb|usb.config'", 8000));
+            } catch (Exception e) {
+                anotarAdb("no se alcanzó a preparar: " + e.getMessage());
+            }
+        }, "umbral-depuracion");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /**
+     * La tele apagó la depuración (o no contesta): si Umbral TV tiene permiso, vuelve a dejar los ajustes como
+     * estaban cuando funcionaba y reintenta. Como mucho cada minuto y medio.
+     */
+    private void revivirDepuracion(String motivo) {
+        if (!Store.adbActivo(app)) return;
+        long ahora = SystemClock.elapsedRealtime();
+        if (ahora - ultimoRevivir < 90_000L) return;
+        ultimoRevivir = ahora;
+        Thread t = new Thread(() -> {
+            JSONObject recordados;
+            try {
+                recordados = new JSONObject(Store.adbAjustes(app));
+            } catch (JSONException e) {
+                recordados = new JSONObject();
+            }
+            String antes = Depuracion.resumen(app);
+            String r = Depuracion.revivir(app, recordados);
+            anotarAdb(motivo + " · " + antes + " → " + r);
+            if (r.startsWith("encendido")) {
+                SystemClock.sleep(3000);
+                if (adb != null) adb.reintentar();
+            } else if (Depuracion.puedeCambiar(app) && !motivo.startsWith("al partir")
+                    && adb != null && adb.estado() == ControlAdb.Estado.SIN_DEPURACION
+                    && SystemClock.elapsedRealtime() - ultimoReinicioAdbd > 30 * 60_000L) {
+                // Los ajustes siguen prendidos pero no contesta: se reinicia la depuración de la tele, una vez.
+                ultimoReinicioAdbd = SystemClock.elapsedRealtime();
+                boolean ok = Depuracion.reiniciar(app);
+                anotarAdb(ok ? "se reinició la depuración de la tele" : "no se pudo reiniciar la depuración");
+                if (ok) {
+                    SystemClock.sleep(3000);
+                    adb.reintentar();
+                }
+            }
+        }, "umbral-depuracion-revivir");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Si la tele apaga la depuración mientras se usa, se nota al tiro (no al minuto siguiente). */
+    private void vigilarDepuracion() {
+        try {
+            android.content.ContentResolver cr = app.getContentResolver();
+            android.database.ContentObserver o = new android.database.ContentObserver(principal) {
+                @Override
+                public void onChange(boolean propio) {
+                    if (!Store.adbActivo(app)) return;
+                    String usb = android.provider.Settings.Global.getString(cr, android.provider.Settings.Global.ADB_ENABLED);
+                    String dev = android.provider.Settings.Global.getString(cr, android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED);
+                    if ("0".equals(usb) || "0".equals(dev)) revivirDepuracion("la tele apagó la depuración");
+                }
+            };
+            cr.registerContentObserver(android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ADB_ENABLED), false, o);
+            cr.registerContentObserver(android.provider.Settings.Global.getUriFor(
+                    android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED), false, o);
+            vigiaDepuracion = o;
+        } catch (RuntimeException e) {
+            // se revisa igual cuando la depuración deja de contestar
+        }
     }
 
     /* ---------- actualizaciones ---------- */
@@ -1366,6 +1494,8 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 return "sin-depuracion";
             case ERROR:
                 return "error";
+            case OLVIDO:
+                return "olvido";
             default:
                 return "apagado";
         }

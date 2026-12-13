@@ -24,7 +24,8 @@ import java.util.function.Supplier;
  */
 final class ControlAdb {
 
-    enum Estado { APAGADO, CONECTANDO, PERMISO, CONECTADO, SIN_DEPURACION, ERROR }
+    /** OLVIDO: la tele ya había aceptado esta llave y la olvidó; se espera a que la persona toque Reintentar. */
+    enum Estado { APAGADO, CONECTANDO, PERMISO, CONECTADO, SIN_DEPURACION, ERROR, OLVIDO }
 
     interface Oyente {
         void estado(Estado e);
@@ -77,6 +78,10 @@ final class ControlAdb {
     private volatile String detalle = "";
     private volatile Adb adb;
     private Thread hilo;
+    /** La persona pidió conectar: esta vez sí se puede mostrar «¿Permitir la depuración?» en la tele. */
+    private volatile boolean avisoPermitido;
+    private volatile java.util.function.BooleanSupplier llaveConocida = () -> false;
+    private volatile Runnable alAceptar = () -> { };
 
     ControlAdb(Supplier<List<String>> hosts, Llaves llaves, Supplier<String> apk, String nombre, Oyente oyente) {
         this(hosts, llaves, apk, nombre, oyente, PUERTO);
@@ -108,14 +113,30 @@ final class ControlAdb {
         despertar();
     }
 
-    /** La persona lo activó (o pidió reintentar): conectar ahora. */
+    /**
+     * Con esto, al volver a conectarse sola (al prender la tele, tras una actualización o un corte) no muestra
+     * «¿Permitir la depuración?» si la tele ya había aceptado la llave: si la olvidó, espera a que la persona toque
+     * Reintentar, en vez de sorprenderla con el aviso mientras ve algo.
+     */
+    void recordarPermiso(java.util.function.BooleanSupplier conocida, Runnable aceptada) {
+        llaveConocida = conocida;
+        alAceptar = aceptada;
+    }
+
+    /** La persona lo activó (o pidió reintentar): conectar ahora, y si hace falta, que la tele pregunte. */
     void activar() {
         activo = true;
+        avisoPermitido = true;
         if (estado != Estado.CONECTADO) {
             detalle = "";
             cambiar(Estado.CONECTANDO);
         }
         despertar();
+    }
+
+    /** Volver a intentar pronto (por ejemplo, después de prender de nuevo la depuración), sin mostrar avisos. */
+    void reintentar() {
+        if (activo && estado != Estado.CONECTADO && estado != Estado.OLVIDO && estado != Estado.ERROR) despertar();
     }
 
     void desactivar() {
@@ -247,12 +268,19 @@ final class ControlAdb {
                 continue;
             }
             Adb a = null;
+            boolean pedir = avisoPermitido || !llaveConocida.getAsBoolean();
             try {
-                a = conectar();
+                a = conectar(pedir);
                 if (!activo || !vivo) continue;   // la apagaron mientras esperaba el permiso
                 adb = a;
                 pausa = 2000;
                 detalle = "";
+                avisoPermitido = false;
+                try {
+                    alAceptar.run();
+                } catch (RuntimeException ignorado) {
+                    // solo se recuerda
+                }
                 rapido = iniciarInyector(a);
                 cambiar(Estado.CONECTADO);
                 atender(a);
@@ -263,10 +291,13 @@ final class ControlAdb {
                 dormir(60 * 1000L);
                 continue;
             } catch (Adb.SinPermiso e) {
+                // Sin aviso: la tele olvidó la llave. Con aviso: nadie lo aceptó. En los dos casos se espera a la
+                // persona (Reintentar), para no volver a mostrar el aviso cada tanto mientras ve algo.
                 detalle = e.getMessage();
-                cambiar(Estado.ERROR);
+                avisoPermitido = false;
+                cambiar(pedir ? Estado.ERROR : Estado.OLVIDO);
                 cola.clear();
-                dormir(10 * 60 * 1000L);   // hasta que la persona toque "Reintentar"
+                dormir(6 * 60 * 60 * 1000L);
                 continue;
             } catch (IOException | GeneralSecurityException | RuntimeException e) {
                 detalle = String.valueOf(e.getMessage());
@@ -282,14 +313,14 @@ final class ControlAdb {
         }
     }
 
-    private Adb conectar() throws IOException, GeneralSecurityException {
+    private Adb conectar(boolean pedirPermiso) throws IOException, GeneralSecurityException {
         Certificado c = llaves.obtener();
         IOException ultimo = null;
         boolean sinDepuracion = true;
         for (String host : hosts.get()) {
             try {
                 Adb a = Adb.conectar(host, puerto, c.llave, (RSAPublicKey) c.cert.getPublicKey(), nombre,
-                        ESPERA_PERMISO_MS, () -> cambiar(Estado.PERMISO));
+                        ESPERA_PERMISO_MS, () -> cambiar(Estado.PERMISO), pedirPermiso);
                 try {
                     a.abrirShell();
                 } catch (IOException e) {

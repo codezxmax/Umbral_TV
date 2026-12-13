@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.8.8
+
+- **La depuración ya no hay que prenderla a cada rato:** si la tele la apaga (al apagarse, al instalar algo o sin razón), Umbral TV la vuelve a prender sola, como estaba cuando funcionaba. Para eso, la primera vez que conecta se da permiso de cambiar ajustes del sistema; solo vuelve a encender, nunca apaga nada.
+- **Sin el aviso «¿Permitir la depuración?» cada tanto:** al reconectarse sola, Umbral TV ya no lo muestra. Si la tele olvidó el permiso, el celular lo dice y el aviso aparece solo cuando tocas **Reintentar**. Antes, si nadie aceptaba, volvía a preguntar cada 10 minutos.
+- Con el control de Google vinculado, la depuración aparece como opcional en el celular y ya no llegan avisos cuando se apaga.
+- El diagnóstico de la tele trae el historial de la depuración: cuándo se apagó, qué se volvió a prender y hace cuánto se había prendido la tele.
+- En *Ajustes › Control de apps* del celular, los estados «Activo» y «Vinculado» ya no se ven como el botón OK.
+
 ## 0.8.7
 
 - **Háblale al Asistente de la tele con el celular:** con el control de Google vinculado, el micrófono de la hoja del Asistente manda tu voz directo al Asistente de la tele, como la app Google TV. Se corta sola cuando terminas de hablar, y lo que dices mientras la tele abre el Asistente no se pierde.

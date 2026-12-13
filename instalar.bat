@@ -127,6 +127,9 @@ rem Configuracion de Umbral TV: ver las redes Wi-Fi cercanas y los dispositivos 
 "%ADB%" -s %DEV% shell pm grant %PKG% android.permission.BLUETOOTH_CONNECT >nul 2>nul
 "%ADB%" -s %DEV% shell pm grant %PKG% android.permission.BLUETOOTH_SCAN >nul 2>nul
 
+rem Si la tele apaga sola la depuracion, Umbral TV la vuelve a prender
+"%ADB%" -s %DEV% shell pm grant %PKG% android.permission.WRITE_SECURE_SETTINGS >nul 2>nul
+
 rem ---------- Umbral TV como inicio de la tele ----------
 rem set-home-activity sirve hasta Android 9; desde Android 10 el inicio se elige con "role".
 "%ADB%" -s %DEV% shell cmd package set-home-activity %PKG%/.MainActivity >nul 2>nul

@@ -132,6 +132,41 @@ final class Store {
         prefs(c).edit().putBoolean("adb", activo).apply();
     }
 
+    /** La tele ya aceptó alguna vez la llave de Umbral TV («Permitir siempre»). */
+    static boolean adbLlaveConocida(Context c) {
+        return prefs(c).getBoolean("adbLlave", false);
+    }
+
+    static void setAdbLlaveConocida(Context c, boolean si) {
+        prefs(c).edit().putBoolean("adbLlave", si).apply();
+    }
+
+    /** Ajustes de depuración que estaban encendidos la última vez que funcionó (JSON {global, secure}). */
+    static String adbAjustes(Context c) {
+        return prefs(c).getString("adbAjustes", "{}");
+    }
+
+    static void setAdbAjustes(Context c, String json) {
+        prefs(c).edit().putString("adbAjustes", json).apply();
+    }
+
+    /** Últimos cambios del control por depuración, con fecha y hora (sobrevive a reinicios). */
+    static synchronized String historialAdb(Context c) {
+        return prefs(c).getString("adbHistorial", "");
+    }
+
+    static synchronized void anotarAdb(Context c, String linea) {
+        String h = prefs(c).getString("adbHistorial", "");
+        String[] lineas = (h.isEmpty() ? linea : h + "\n" + linea).split("\n");
+        int desde = Math.max(0, lineas.length - 16);
+        StringBuilder b = new StringBuilder();
+        for (int i = desde; i < lineas.length; i++) {
+            if (b.length() > 0) b.append('\n');
+            b.append(lineas[i]);
+        }
+        prefs(c).edit().putString("adbHistorial", b.toString()).apply();
+    }
+
     /** Código secreto del QR del control remoto. Se crea la primera vez. */
     static synchronized String tokenRemoto(Context c) {
         String t = prefs(c).getString("remoto", null);

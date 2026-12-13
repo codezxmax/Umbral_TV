@@ -379,7 +379,8 @@ h3 {
 .izquierda { grid-area: izquierda; }
 .derecha { grid-area: derecha; }
 
-.ok {
+/* El botón OK de la cruz (no los estados "ok" de las tarjetas, que también usan esa clase). */
+button.ok {
   grid-area: ok;
   border-radius: 50%;
   background: var(--grad);
@@ -391,7 +392,7 @@ h3 {
   transition: transform .08s ease;
 }
 
-.ok:active, .ok.apretado { transform: scale(.93); }
+button.ok:active, button.ok.apretado { transform: scale(.93); }
 
 .pad {
   display: flex;

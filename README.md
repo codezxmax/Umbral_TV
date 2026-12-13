@@ -157,6 +157,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
 - La tele anuncia su nombre fijo (`umbral-….local`) solo dentro de tu red, como lo hacen las impresoras y los parlantes. Ese nombre no abre nada sin el código del QR.
 - El control por depuración solo manda teclas y texto a la tele, instala las versiones nuevas de Umbral TV (Android exige que vengan con la misma firma) y hace lo que le pidas en la configuración: cambiar la velocidad de las animaciones, conectar el Wi-Fi, prender o apagar el Wi-Fi y el Bluetooth, darle a Umbral TV los permisos que le faltan o reiniciar la tele. Su llave queda en la carpeta privada de la app.
+- Mientras el control por depuración está activo, Umbral TV se da permiso para cambiar ajustes del sistema, solo para volver a prender la depuración si la tele la apaga sola. Nunca apaga nada; si desactivas el control en el celular, deja de hacerlo.
 - Lo que le pides al Asistente lo procesa Google en la tele, igual que si se lo dijeras al control. Si le hablas al celular, la voz la transcribe el navegador del celular (Chrome usa el servicio de voz de Google). Umbral TV no lo guarda.
 - La contraseña del Wi-Fi va directo a Android: Umbral TV no la guarda y, si la escribes en el celular, no queda en las sugerencias del teclado.
 - Umbral TV pide la ubicación solo porque Android la exige para mostrar las redes Wi-Fi y los dispositivos Bluetooth cercanos. No la usa para nada más.
@@ -176,6 +177,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 | `NombreLocal` | Contesta el nombre fijo de la tele en la red (mDNS), para que el celular la encuentre aunque cambie de Wi-Fi o de IP. |
 | `ControlTV` | Se vincula con el servicio de control remoto de Android TV para usar el teclado y las flechas en cualquier app. |
 | `ControlAdb` y `Adb` | El control de apps por depuración: se conecta a la depuración por red de la propia tele y manda teclas y texto. |
+| `Depuracion` | Vuelve a prender la depuración si la tele la apaga sola. |
 | `Inyector` | El modo rápido: queda abierto en la tele, con permisos de depuración, y crea cada tecla al instante. |
 | `Reproduccion` y `Continuar` | Saben qué se está reproduciendo para la tarjeta «Continuar viendo». |
 | `Perfiles` | Guarda cifrados los códigos de perfil, los textos guardados y lo que buscaste. |
@@ -191,6 +193,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 - **La configuración no muestra redes Wi-Fi:** elige *Permitir ver las redes* o *Activar la ubicación* en *Configuración › Wi-Fi y red*; Android las pide para buscar redes.
 - **Elegir una red abre el Wi-Fi de Android:** en Android 11 o más nuevo, activa el control por depuración (*Ajustes › Control de apps* en el celular) para conectar desde Umbral TV.
 - **El celular no abre el control:** revisa que esté en el mismo wifi que la tele. La ventana del QR muestra otras direcciones para probar.
+- **La depuración se apaga sola:** algunas teles la apagan al apagarse, al instalar algo o sin razón. Umbral TV recuerda cómo estaba cuando funcionaba y la vuelve a prender sola. Si la tele además olvida el permiso, Umbral TV no te sorprende con el aviso: espera a que toques **Reintentar** en *Ajustes › Control de apps*. Al aceptar, marca **Permitir siempre**. Con el control de Google vinculado, la depuración es opcional: solo sirve para que las actualizaciones se instalen sin preguntar.
 - **El Asistente no aparece en la tele:** vincula el control de Google (*Ajustes › Control de apps › Vinculando la tele*), para que la tele le dicte lo que pides. Si igual no aparece, copia el **Diagnóstico de la tele** de la hoja del Asistente.
 - **La tele se cambió de Wi-Fi y el control quedó desconectado:** pon el celular en la misma red que la tele y espera unos segundos; vuelve solo por la dirección fija. Si tu celular no reconoce nombres `.local` (o tiene una VPN activa), escanea el QR otra vez.
 - **Al salir de una app aparece el inicio antiguo:** abre `instalar.bat` otra vez y acepta desactivar el inicio antiguo.
