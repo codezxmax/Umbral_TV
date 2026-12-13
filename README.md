@@ -27,7 +27,7 @@
 - 📺 **Reúne todo en un menú**: tus apps, las entradas HDMI y los ajustes, con el clima de tu ciudad.
 - ⚙️ **Configuración propia**: Wi-Fi, Bluetooth, volumen y apps en un panel a la derecha, también encima de lo que estés viendo.
 - ▶️ **Continuar viendo**: vuelve a lo último que viste con un botón.
-- 📱 **Se maneja desde el celular**, Android o iPhone, escaneando un código QR. Sin instalar nada.
+- 📱 **Se maneja desde el celular**, Android o iPhone, escaneando un código QR. Sin instalar nada, y con el Asistente de Google a mano.
 - 🔑 **Escribe por ti los códigos de perfil**, por ejemplo el PIN de un perfil de Netflix.
 - 🌄 **Modo AFK**: paisajes, el clima, cuándo llueve y frases motivadoras cuando nadie usa la tele.
 - 🔄 **Se actualiza solo**, sin preguntar, apenas sale una versión nueva.
@@ -64,11 +64,15 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 
 | Pestaña | Qué tiene |
 | --- | --- |
-| 🎮 **Control** | Cruz o touchpad, Atrás, Inicio, Menú, reproducción, volumen, números y Buscar. Las flechas y el volumen se repiten si los mantienes apretados. |
+| 🎮 **Control** | Cruz o touchpad, Atrás, Inicio, Menú, reproducción, volumen, números, Asistente de Google y Buscar. Las flechas y el volumen se repiten si los mantienes apretados. |
 | ⌨️ **Teclado** | Lo que escribes aparece al instante en la tele, con sugerencias de lo que ya buscaste y textos guardados, como un correo. |
 | 🧩 **Apps** | Abre cualquier app de la tele, o un enlace de YouTube u otra página. |
 | 🔑 **Perfiles** | Guarda el código de un perfil y la tele lo escribe sola cuando lo pide. |
 | ⚙️ **Ajustes** | Abrir la configuración de la tele, control de apps (por depuración o vinculando la tele), la ciudad del clima, el tiempo del modo AFK y bloquear la tele. |
+
+### 🎙️ Asistente de Google
+
+Toca **Asistente** en el control del celular y escribe lo que quieres, o díctalo con el micrófono del teclado del celular: «películas de terror», «¿qué tiempo hará mañana?». La tele se lo pregunta al Asistente de Google y muestra la respuesta. **Abrir en la tele** lo deja escuchando, para hablarle al micrófono del control de la tele. Funciona en teles que traen el Asistente de Google.
 
 ### 🕹️ Control de apps
 
@@ -142,6 +146,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 - Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
 - El control por depuración solo manda teclas y texto a la tele, instala las versiones nuevas de Umbral TV (Android exige que vengan con la misma firma) y hace lo que le pidas en la configuración: cambiar la velocidad de las animaciones, conectar el Wi-Fi, prender o apagar el Wi-Fi y el Bluetooth, darle a Umbral TV los permisos que le faltan o reiniciar la tele. Su llave queda en la carpeta privada de la app.
+- Lo que le pides al Asistente lo procesa Google en la tele, igual que si se lo dijeras al control. Umbral TV no lo guarda.
 - La contraseña del Wi-Fi va directo a Android: Umbral TV no la guarda y, si la escribes en el celular, no queda en las sugerencias del teclado.
 - Umbral TV pide la ubicación solo porque Android la exige para mostrar las redes Wi-Fi y los dispositivos Bluetooth cercanos. No la usa para nada más.
 - «Continuar viendo» solo guarda el título, la imagen y la app de lo último que se reprodujo. No lee ni guarda tus notificaciones.

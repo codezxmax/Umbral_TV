@@ -70,8 +70,9 @@
       <button class="b" data-k="vol+" aria-label="Subir volumen"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 12h6M19 9v6"/></svg></button>
     </div>
 
-    <div class="fila tres">
+    <div class="fila cuatro-iguales">
       <button class="b" id="ver-numeros"><svg viewBox="0 0 24 24"><path d="M5 5h3v3H5zM10.5 5h3v3h-3zM16 5h3v3h-3zM5 10.5h3v3H5zM10.5 10.5h3v3h-3zM16 10.5h3v3h-3zM10.5 16h3v3h-3z"/></svg>Números</button>
+      <button class="b asistente" id="ver-asistente"><svg viewBox="0 0 24 24"><rect x="8.5" y="3" width="7" height="11" rx="3.5"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="chispa" d="M20 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/></svg>Asistente</button>
       <button class="b" data-k="buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Buscar</button>
       <button class="b" data-k="power"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>Apagar</button>
     </div>
@@ -179,6 +180,22 @@
     <p class="version" id="version"></p>
   </section>
 </main>
+
+<div class="numeros" id="asistente" hidden>
+  <div class="hoja" role="dialog" aria-modal="true" aria-labelledby="asistente-titulo">
+    <h2 class="hoja-titulo" id="asistente-titulo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="11" rx="3.5"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="chispa" d="M20 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/></svg>Asistente de Google</h2>
+    <p class="ayuda">Escribe lo que quieres, o díctalo con el micrófono del teclado de este celular. La respuesta aparece en la tele.</p>
+    <form class="en-linea" id="f-asistente">
+      <input id="asistente-q" type="text" enterkeyhint="send" maxlength="300" placeholder="Ej: películas de terror" autocomplete="off" aria-label="Qué le pides al Asistente">
+      <button class="b primario">Preguntar</button>
+    </form>
+    <div class="fila dos">
+      <button class="b" id="asistente-tele">Abrir en la tele</button>
+      <button class="b" id="cerrar-asistente">Cerrar</button>
+    </div>
+    <p class="ayuda nota"><b>Abrir en la tele</b> lo deja escuchando, para hablarle al micrófono del control de la tele.</p>
+  </div>
+</div>
 
 <div class="numeros" id="numeros" hidden>
   <div class="hoja">

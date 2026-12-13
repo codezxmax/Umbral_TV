@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.8.0
+
+- **Asistente de Google en el control del celular:** el botón **Asistente** abre una hoja donde escribes lo que quieres, o lo dictas con el micrófono del teclado del celular, y la tele se lo pregunta al Asistente. **Abrir en la tele** lo deja escuchando el micrófono del control de la tele.
+
 ## 0.7.0
 
 - **Configuración propia de Umbral TV:** un panel a la derecha con Wi-Fi y red, Bluetooth, pantalla y sonido, apps, Umbral TV, control desde el celular y sistema. Se abre con el botón ⚙️ del menú, en *Sistema › Configuración* o desde el celular (*Ajustes › Configuración de la tele*). Si estás viendo algo, aparece encima y Atrás vuelve a lo que veías.

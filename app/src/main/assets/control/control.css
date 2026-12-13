@@ -219,6 +219,24 @@ h3 {
 .ayuda.nota { margin: 10px 0 0; font-size: 13px; color: var(--dim); }
 .ayuda.nota b { color: var(--muted); }
 .fila.medios { grid-template-columns: repeat(5, 1fr); }
+.fila.cuatro-iguales { grid-template-columns: repeat(4, 1fr); }
+
+/* Asistente: el micrófono con un brillo celeste y lila, para encontrarlo al tiro */
+.b.asistente svg, .hoja-titulo svg { stroke: #8fd8ff; }
+.b.asistente svg .chispa, .hoja-titulo svg .chispa { fill: #c4a8ff; stroke: none; }
+.b.asistente { color: #e8ecf8; }
+
+.hoja-titulo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+}
+
+.hoja-titulo svg { width: 26px; height: 26px; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hoja .en-linea { margin-bottom: 12px; }
+.hoja .en-linea .b { min-height: 48px; }
+.hoja .ayuda.nota { margin-bottom: 4px; }
 .fila.volumen { grid-template-columns: 1fr 1fr 1fr; }
 
 /* ---------- cruz y touchpad ---------- */

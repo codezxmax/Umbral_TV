@@ -248,6 +248,59 @@
     $('#numeros').addEventListener('click', (e) => { if (e.target.id === 'numeros') $('#numeros').hidden = true; });
   })();
 
+  /* ---------- Asistente de Google de la tele ---------- */
+
+  (() => {
+    const capa = $('#asistente');
+    const campo = $('#asistente-q');
+    const vv = window.visualViewport;
+    // Con el teclado del celular abierto, la hoja queda justo encima de él (y no tapada).
+    const alTeclado = () => {
+      if (!vv || capa.hidden) return;
+      capa.style.top = `${vv.offsetTop}px`;
+      capa.style.height = `${vv.height}px`;
+      capa.style.bottom = 'auto';
+    };
+    if (vv) {
+      vv.addEventListener('resize', alTeclado);
+      vv.addEventListener('scroll', alTeclado);
+    }
+    const cerrar = () => {
+      capa.hidden = true;
+      campo.blur();
+      capa.style.top = '';
+      capa.style.height = '';
+      capa.style.bottom = '';
+    };
+    $('#ver-asistente').addEventListener('click', () => {
+      vibrar();
+      capa.hidden = false;
+      campo.value = '';
+      campo.focus();   // abre el teclado del celular, con su micrófono para dictar
+      alTeclado();
+    });
+    $('#cerrar-asistente').addEventListener('click', cerrar);
+    capa.addEventListener('click', (e) => { if (e.target === capa) cerrar(); });
+    $('#f-asistente').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = campo.value.trim();
+      if (!q) { campo.focus(); return; }
+      vibrar();
+      if (enviar({ t: 'asistente', q })) {
+        campo.value = '';
+        cerrar();
+        aviso('Mira la tele: ahí aparece la respuesta del Asistente.');
+      }
+    });
+    $('#asistente-tele').addEventListener('click', () => {
+      vibrar();
+      if (enviar({ t: 'asistente', q: '' })) {
+        cerrar();
+        aviso('El Asistente quedó escuchando en la tele: háblale al control de la tele.');
+      }
+    });
+  })();
+
   /* ---------- teclado: lo que se escribe aparece al tiro en la tele ---------- */
 
   const caja = $('#texto');
@@ -637,7 +690,7 @@
     };
     const est = {
       nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.7.0', conectados: 1,
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.0', conectados: 1,
     };
     est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {

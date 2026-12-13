@@ -321,6 +321,9 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             case "configuracion":
                 servicio.abrirAjustes(m.optString("pantalla", ""));
                 break;
+            case "asistente":
+                asistente(s, m.optString("q", ""));
+                break;
             default:
                 break;
         }
@@ -492,6 +495,28 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         } else {
             aviso(s, "Ninguna app de la tele puede abrir ese enlace.");
         }
+    }
+
+    /**
+     * Asistente de Google de la tele. Con texto (escrito o dictado en el celular) se lo pregunta, como hace
+     * Android TV con "am start -a android.search.action.GLOBAL_SEARCH --es query"; sin texto lo abre
+     * escuchando, como el botón del micrófono del control.
+     */
+    private void asistente(ServidorRemoto.Sesion s, String q) {
+        if (Store.isLocked(app)) {
+            aviso(s, "La tele está bloqueada: escribe el PIN para usar el Asistente.");
+            return;
+        }
+        String texto = q == null ? "" : q.replaceAll("\\s+", " ").trim();
+        if (texto.length() > 300) texto = texto.substring(0, 300);
+        if (texto.isEmpty()) {
+            if (iniciar(new Intent(Intent.ACTION_ASSIST))) return;
+            if (iniciar(new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH))) return;
+        } else {
+            if (iniciar(new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).putExtra(SearchManager.QUERY, texto))) return;
+            if (iniciar(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, texto))) return;
+        }
+        aviso(s, "Esta tele no tiene el Asistente de Google.");
     }
 
     private boolean iniciar(Intent i) {
