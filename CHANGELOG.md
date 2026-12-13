@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.8.5
+
+- **Asistente:** si no aparece, la tele prueba dos formas más de abrirlo con el control por depuración: la tecla del Asistente (como el botón del control) y la sesión de voz directa. La prueba con el inicio de Google espera a que la tele note el cambio antes de volver a preguntar.
+- El diagnóstico trae lo que anotó el Asistente mientras se le pedía, el estado de su servicio de voz, su versión y las teclas especiales del control.
+
 ## 0.8.4
 
 - **Asistente con el inicio de Google desactivado:** en algunas teles el Asistente muestra lo que encuentra dentro del inicio de Google, que `instalar.bat` desactiva si se lo pides, y sin él no aparece nada. Si el Asistente no aparece, Umbral TV activa ese inicio (con el control por depuración) y vuelve a preguntar. Si así funciona, lo recuerda: desde ahí lo activa solo mientras usas el Asistente y lo vuelve a desactivar al salir. Tu inicio sigue siendo Umbral TV.

@@ -389,14 +389,28 @@ public class UmbralService extends AccessibilityService {
     }
 
     /**
-     * Teclas de funciones de la tele (Buscar, Asistente, Guía, colores…), nunca las de escribir: para saber qué
-     * manda el botón del Asistente del control.
+     * Teclas de funciones del control (Asistente, Buscar, Netflix, Guía, colores…), para saber qué manda el botón del
+     * Asistente. Nunca las de escribir (letras, números, símbolos), ni las flechas, Atrás o el volumen.
      */
     private static boolean teclaEspecial(int k) {
-        return k == KeyEvent.KEYCODE_SEARCH || k == KeyEvent.KEYCODE_UNKNOWN
-                || (k >= KeyEvent.KEYCODE_F1 && k <= KeyEvent.KEYCODE_F12)
-                || (k >= KeyEvent.KEYCODE_GUIDE && k <= KeyEvent.KEYCODE_APP_SWITCH)
-                || k >= KeyEvent.KEYCODE_LANGUAGE_SWITCH;
+        if (k >= KeyEvent.KEYCODE_0 && k <= KeyEvent.KEYCODE_9) return false;
+        if (k >= KeyEvent.KEYCODE_A && k <= KeyEvent.KEYCODE_Z) return false;
+        if (k >= KeyEvent.KEYCODE_COMMA && k <= KeyEvent.KEYCODE_AT) return false;   // símbolos, espacio, Enter, borrar
+        if (k >= KeyEvent.KEYCODE_NUMPAD_0 && k <= KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN) return false;
+        if (k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_CENTER) return false;
+        switch (k) {
+            case KeyEvent.KEYCODE_STAR:
+            case KeyEvent.KEYCODE_POUND:
+            case KeyEvent.KEYCODE_PLUS:
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_HOME:
+            case KeyEvent.KEYCODE_VOLUME_UP:
+            case KeyEvent.KEYCODE_VOLUME_DOWN:
+            case KeyEvent.KEYCODE_VOLUME_MUTE:
+                return false;
+            default:
+                return true;
+        }
     }
 
     private void anotarTecla(KeyEvent e) {
@@ -404,7 +418,7 @@ public class UmbralService extends AccessibilityService {
                 + KeyEvent.keyCodeToString(e.getKeyCode()) + " (control " + e.getDeviceId() + ", código " + e.getScanCode() + ")";
         synchronized (teclas) {
             teclas.addLast(linea);
-            while (teclas.size() > 8) teclas.removeFirst();
+            while (teclas.size() > 10) teclas.removeFirst();
         }
     }
 
