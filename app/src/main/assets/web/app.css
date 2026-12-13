@@ -26,7 +26,7 @@
   --naranjo: #ff8a1f;
   --naranjo-2: #ffad4d;
   --foco: linear-gradient(180deg, #ffb04d 0%, #ff8a1f 55%, #f9720c 100%);
-  --brillo-foco: 0 0 0 .2rem rgba(255, 170, 80, .55), 0 .6rem 2.6rem rgba(255, 128, 20, .5);
+  --brillo-foco: 0 0 0 .2rem rgba(255, 170, 80, .55), 0 .4rem 1.6rem rgba(255, 128, 20, .45);
   --tecla: #273042;
   --error: #ff8f8f;
   --ok: #7ee2b0;
@@ -95,21 +95,18 @@ svg.c {   /* íconos del clima a color */
 .brillo {
   position: absolute;
   border-radius: 50%;
-  will-change: transform;
 }
 
 .b1 {
   width: 70vw; height: 70vw;
   left: -24vw; top: -36vw;
   background: radial-gradient(circle, rgba(70, 92, 170, .28) 0%, rgba(70, 92, 170, 0) 62%);
-  animation: deriva1 40s ease-in-out infinite alternate;
 }
 
 .b2 {
   width: 70vw; height: 70vw;
   right: -26vw; bottom: -38vw;
   background: radial-gradient(circle, rgba(118, 86, 200, .26) 0%, rgba(118, 86, 200, 0) 62%);
-  animation: deriva2 48s ease-in-out infinite alternate;
 }
 
 .b3 { display: none; }
@@ -125,8 +122,6 @@ body.en-lock .b2 {
 
 #lock-hint { white-space: nowrap; }
 
-@keyframes deriva1 { to { transform: translate(6vw, 4vw) scale(1.08); } }
-@keyframes deriva2 { to { transform: translate(-5vw, -4vw) scale(.94); } }
 
 .screen {
   position: absolute;
@@ -275,7 +270,6 @@ body.en-lock .b2 {
   margin: 0 .7rem;
   border-radius: 50%;
   border: .13rem solid rgba(200, 208, 224, .6);
-  transition: background .12s, border-color .12s, box-shadow .12s;
 }
 
 .dot.on {
@@ -313,7 +307,7 @@ body.en-lock .b2 {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
   font-size: 2.1rem;
   font-weight: 600;
-  transition: transform .12s ease, background .12s ease, color .12s ease, box-shadow .12s ease;
+  transition: transform .08s ease-out;
 }
 
 .key svg.i { font-size: 1.9rem; }
@@ -443,7 +437,7 @@ body.en-lock .b2 {
   background: var(--vidrio);
   border: 1px solid var(--line-2);
   color: #dfe4ee;
-  transition: transform .12s ease, background .12s ease, box-shadow .12s ease, color .12s ease;
+  transition: transform .08s ease-out;
 }
 
 .redondo svg.i { font-size: 1.5rem; }
@@ -518,7 +512,7 @@ body.en-lock .b2 {
   color: var(--text);
   font-size: 1.15rem;
   font-weight: 600;
-  transition: background .12s, color .12s, transform .12s, box-shadow .12s;
+  transition: transform .08s ease-out;
 }
 
 .aviso .btn { margin-left: 1rem; }
@@ -550,14 +544,9 @@ body.en-lock .b2 {
   overflow: hidden;
   background: linear-gradient(90deg, rgba(38, 46, 66, .92) 0%, rgba(33, 40, 58, .82) 100%);
   border: 1px solid var(--line);
-  box-shadow: 0 1.2rem 3.6rem rgba(0, 0, 0, .28);
-  transition: box-shadow .15s ease, border-color .15s ease;
 }
 
-.hero:focus-within {
-  border-color: rgba(255, 170, 80, .45);
-  box-shadow: 0 0 0 .14rem rgba(255, 170, 80, .25), 0 1.2rem 3.6rem rgba(0, 0, 0, .3);
-}
+.hero:focus-within { border-color: rgba(255, 170, 80, .5); }
 
 .hero-arte {
   position: absolute;
@@ -662,8 +651,7 @@ body.en-lock .b2 {
   overflow: hidden;
   background: #232b3b;
   border: 1px solid var(--line);
-  box-shadow: 0 .6rem 1.6rem rgba(0, 0, 0, .25);
-  transition: transform .16s ease, box-shadow .16s ease;
+  transition: transform .1s ease-out;
 }
 
 .art > * {
@@ -706,13 +694,12 @@ body.en-lock .b2 {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color .12s;
 }
 
 .card:focus .art {
   transform: scale(1.12);
   border-color: transparent;
-  box-shadow: 0 0 0 .2rem #ffb04d, 0 0 0 .45rem rgba(255, 138, 31, .35), 0 1rem 3.2rem rgba(255, 128, 20, .45);
+  box-shadow: 0 0 0 .2rem #ffb04d, 0 0 0 .45rem rgba(255, 138, 31, .35), 0 .6rem 1.8rem rgba(255, 128, 20, .4);
 }
 
 .card:focus .label {
@@ -740,7 +727,7 @@ body.en-lock .b2 {
   font-size: 1.3rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: transform .12s ease, background .12s ease, color .12s ease, box-shadow .12s ease;
+  transition: transform .08s ease-out;
 }
 
 .pildora svg.i {

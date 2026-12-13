@@ -215,6 +215,42 @@ final class Adb implements Closeable {
         return abierto;
     }
 
+    /** Manda texto tal cual a la shell (o al programa que esté corriendo en ella). */
+    void escribirTexto(String texto) throws IOException {
+        escribir(texto.getBytes(StandardCharsets.UTF_8));   // NoEnviado si no salió
+    }
+
+    /** Olvida lo que imprimió la shell hasta ahora (para buscar marcas nuevas). */
+    void olvidarSalida() {
+        synchronized (salida) {
+            salida.setLength(0);
+        }
+    }
+
+    boolean salidaContiene(String marca) {
+        synchronized (salida) {
+            return salida.indexOf(marca) >= 0;
+        }
+    }
+
+    /** Espera hasta ms a que la salida contenga alguna de las marcas. Devuelve la que apareció, o null. */
+    String esperarSalida(long ms, String... marcas) {
+        long limite = System.currentTimeMillis() + ms;
+        synchronized (salida) {
+            while (true) {
+                for (String m : marcas) if (salida.indexOf(m) >= 0) return m;
+                long falta = limite - System.currentTimeMillis();
+                if (falta <= 0 || !abierto) return null;
+                try {
+                    salida.wait(falta);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+        }
+    }
+
     @Override
     public void close() {
         abierto = false;

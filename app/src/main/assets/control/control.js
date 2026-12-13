@@ -453,6 +453,7 @@
     conectando: ['', 'Conectando…', 'Umbral TV se está conectando con la depuración de la tele.'],
     permiso: ['', 'Falta aceptar en la tele', ''],
     conectado: ['ok', 'Activo', 'Las flechas, los números y el teclado funcionan en todas las apps.'],
+    rapido: ['ok', 'Activo · modo rápido', 'Cada tecla llega al instante a cualquier app.'],
     'sin-depuracion': ['mal', 'La depuración por red está apagada', ''],
     error: ['mal', 'No se aceptó en la tele', 'La tele no recibió el permiso. Toca Reintentar y acepta el aviso con el control de la tele.'],
   };
@@ -470,7 +471,7 @@
     pintarGoogle();
     const d = [
       `Tele: ${location.host || 'simulada'} · Umbral TV ${estado.version || ''}`,
-      `Depuración: ${estado.adb || '-'}${estado.adbDetalle ? ` (${estado.adbDetalle})` : ''}`,
+      `Depuración: ${estado.adb || '-'}${estado.adbRapido ? ' · modo rápido' : ''}${estado.adbDetalle ? ` (${estado.adbDetalle})` : ''}`,
       `Google: ${estado.avanzado || '-'}${estado.avanzadoDetalle ? ` (${estado.avanzadoDetalle})` : ''}`,
       `Celulares conectados: ${estado.conectados || 0}`,
     ].join('\n');
@@ -479,10 +480,12 @@
 
   function pintarAdb() {
     const el = $('#metodo-adb');
-    const firma = `${estado.adb}`;
+    const firma = `${estado.adb}|${estado.adbRapido}`;
+    $('#animaciones').classList.toggle('apagado', estado.adb !== 'conectado');
     if (el.dataset.firma === firma) return;
     el.dataset.firma = firma;
-    const [clase, titulo, texto] = ADB[estado.adb] || ADB.apagado;
+    const clave = estado.adb === 'conectado' && estado.adbRapido ? 'rapido' : estado.adb;
+    const [clase, titulo, texto] = ADB[clave] || ADB.apagado;
     let html = '<h4>Por depuración <small>RECOMENDADO</small></h4>' +
       `<div class="estado-v ${clase}">${titulo}</div>`;
     if (texto) html += `<div class="texto-v">${texto}</div>`;
@@ -533,6 +536,15 @@
       setTimeout(() => $('#codigo').focus(), 50);
     }
   }
+
+  $$('[data-anim]').forEach((b) => b.addEventListener('click', () => {
+    if (estado.adb !== 'conectado') {
+      aviso('Primero activa el control de apps por depuración (más arriba).');
+      return;
+    }
+    vibrar();
+    enviar({ t: 'animaciones', v: b.dataset.anim });
+  }));
 
   $('#ver-detalle').addEventListener('click', () => {
     const d = $('#detalle');
@@ -605,7 +617,7 @@
         if (m.t === 'vincular') setTimeout(() => this.emitir({ t: 'estado', ...est, avanzado: 'esperando' }), 400);
         if (m.t === 'adb-activar') {
           setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'permiso' }), 300);
-          setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'conectado', manejaApps: true }), 1500);
+          setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'conectado', adbRapido: true, manejaApps: true }), 1500);
         }
         if (m.t === 'adb-desactivar') this.emitir({ t: 'estado', ...est, adb: 'apagado' });
         if (m.t === 'codigo') setTimeout(() => this.emitir({ t: 'aviso', v: '¡Listo! El control avanzado quedó vinculado.' }), 300);
@@ -620,7 +632,7 @@
     };
     const est = {
       nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.4.0', conectados: 1,
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.5.0', conectados: 1,
     };
     est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {

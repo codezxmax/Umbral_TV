@@ -73,10 +73,14 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 
 Para moverte y escribir **dentro de Netflix, YouTube y las demás apps**, activa en el celular *Ajustes › Control de apps* una de estas dos opciones (con una basta):
 
-- **Por depuración (recomendado):** usa la depuración por red de la tele, la misma que usa `instalar.bat`. Toca **Activar** y, cuando la tele pregunte «¿Permitir la depuración?», marca **Permitir siempre** y acepta con el control de la tele. Se hace una sola vez.
+- **Por depuración (recomendado):** usa la depuración por red de la tele, la misma que usa `instalar.bat`. Toca **Activar** y, cuando la tele pregunte «¿Permitir la depuración?», marca **Permitir siempre** y acepta con el control de la tele. Se hace una sola vez. En el **modo rápido** cada tecla llega al instante.
 - **Vinculando la tele:** si tu tele trae el control remoto de Google, toca **Vincular** y escribe el código de 6 caracteres que aparece en la tele.
 
 Sin ninguna de las dos igual funcionan las apps, los enlaces, el volumen, la reproducción y el menú de Umbral TV.
+
+### ⚡ Velocidad de la tele
+
+Con el control por depuración activo, en *Ajustes › Velocidad de la tele* eliges las animaciones de todo el sistema: **Normal**, **Rápida** (el doble de rápido) o **Al instante**. `instalar.bat` las deja en Rápida.
 
 <p align="center">
   <img src="docs/control-remoto.jpg" width="70%" alt="Código QR del control remoto en la tele">
@@ -109,7 +113,7 @@ Mientras la tele está prendida, Umbral TV revisa **cada 2 minutos** si hay una 
 
 - Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
-- El control por depuración solo manda teclas y texto a la tele (los mismos `input keyevent` e `input text` de un PC). Su llave queda en la carpeta privada de la app.
+- El control por depuración solo manda teclas y texto a la tele, y cambia la velocidad de las animaciones si se lo pides. Su llave queda en la carpeta privada de la app.
 - «Continuar viendo» solo guarda el título, la imagen y la app de lo último que se reprodujo. No lee ni guarda tus notificaciones.
 - Los códigos de perfil se guardan cifrados con una llave que no sale de la tele, y nunca se envían al celular.
 - Usa el permiso de accesibilidad para saber qué app está abierta, atender el botón Inicio y cumplir algunas teclas que mandas desde el celular. No lee lo que muestra la pantalla.
@@ -123,6 +127,7 @@ Mientras la tele está prendida, Umbral TV revisa **cada 2 minutos** si hay una 
 | `ServidorRemoto` y `Acciones` | Entregan el control al celular y cumplen lo que pide: teclas, texto, apps, perfiles y ajustes. |
 | `ControlTV` | Se vincula con el servicio de control remoto de Android TV para usar el teclado y las flechas en cualquier app. |
 | `ControlAdb` y `Adb` | El control de apps por depuración: se conecta a la depuración por red de la propia tele y manda teclas y texto. |
+| `Inyector` | El modo rápido: queda abierto en la tele, con permisos de depuración, y crea cada tecla al instante. |
 | `Reproduccion` y `Continuar` | Saben qué se está reproduciendo para la tarjeta «Continuar viendo». |
 | `Perfiles` | Guarda cifrados los códigos de perfil, los textos guardados y lo que buscaste. |
 | `Clima` y `Fondos` | Traen el pronóstico y las fotos del modo AFK. |

@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.5.0
+
+- **Control del celular mucho más rápido:** el control por depuración deja abierto en la tele un programa que recibe las teclas (como hace scrcpy). Cada tecla llega en milisegundos en vez de medio segundo, y el teclado ahora escribe tildes y ñ.
+- **Velocidad de la tele:** en el celular, *Ajustes › Velocidad de la tele* acelera las animaciones de todo el sistema (Normal, Rápida o Al instante). `instalar.bat` las deja al doble de rápido.
+- **Menú más liviano:** sin fondos animados, con menos sombras y movimiento inmediato entre filas. Los íconos de las apps quedan guardados, así el menú aparece al tiro.
+- El control de Google manda cada tecla al instante, sin esperar a juntar más.
+
 ## 0.4.0
 
 - Diseño nuevo del menú y del PIN: avatar ilustrado, clima a color, barra de avisos, apps en un carrusel con foco naranjo, entradas en botones y teclas cuadradas.

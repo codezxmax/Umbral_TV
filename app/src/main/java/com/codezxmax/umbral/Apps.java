@@ -17,6 +17,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -116,6 +118,11 @@ final class Apps {
         String key = (banner ? "b:" : "i:") + pkg;
         byte[] cached = IMAGES.get(key);
         if (cached != null) return cached;
+        byte[] guardado = leerDeDisco(c, pkg, banner);
+        if (guardado != null) {
+            IMAGES.put(key, guardado);
+            return guardado;
+        }
         PackageManager pm = c.getPackageManager();
         Drawable d = null;
         try {
@@ -134,7 +141,48 @@ final class Apps {
         if (d == null) return null;
         byte[] png = toPng(d, banner);
         IMAGES.put(key, png);
+        guardarEnDisco(c, pkg, banner, png);
         return png;
+    }
+
+    /* Copia en disco de cada ícono y banner: al volver a abrir la app, el menú aparece al tiro
+       sin tener que dibujarlos de nuevo. Se renueva cuando la app se actualiza. */
+
+    private static File archivo(Context c, String pkg, boolean banner) {
+        long version;
+        try {
+            version = c.getPackageManager().getPackageInfo(pkg, 0).lastUpdateTime;
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return null;
+        }
+        return new File(new File(c.getCacheDir(), "iconos"), (banner ? "b_" : "i_") + pkg + "_" + version + ".png");
+    }
+
+    private static byte[] leerDeDisco(Context c, String pkg, boolean banner) {
+        File f = archivo(c, pkg, banner);
+        if (f == null || !f.isFile()) return null;
+        try {
+            return Certificado.leer(f);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static void guardarEnDisco(Context c, String pkg, boolean banner, byte[] png) {
+        File f = archivo(c, pkg, banner);
+        if (f == null) return;
+        File dir = f.getParentFile();
+        if (dir == null || (!dir.isDirectory() && !dir.mkdirs())) return;
+        String prefijo = (banner ? "b_" : "i_") + pkg + "_";
+        File[] viejos = dir.listFiles((d, n) -> n.startsWith(prefijo) && !n.equals(f.getName()));
+        if (viejos != null) for (File v : viejos) v.delete();
+        File tmp = new File(dir, f.getName() + ".tmp");
+        try {
+            Certificado.escribir(tmp, png);
+            if (!tmp.renameTo(f)) tmp.delete();
+        } catch (IOException | RuntimeException e) {
+            tmp.delete();
+        }
     }
 
     private static byte[] toPng(Drawable d, boolean banner) {

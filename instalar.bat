@@ -112,6 +112,12 @@ rem Modo AFK como protector de pantalla de la tele (se cambia en Preferencias de
 "%ADB%" -s %DEV% shell settings put secure screensaver_enabled 1 >nul 2>nul
 "%ADB%" -s %DEV% shell settings put secure screensaver_activate_on_sleep 1 >nul 2>nul
 
+rem Tele mas rapida: animaciones del sistema al doble de velocidad (se cambia desde el celular,
+rem en Ajustes > Velocidad de la tele, o en Opciones para desarrolladores)
+"%ADB%" -s %DEV% shell settings put global window_animation_scale 0.5 >nul 2>nul
+"%ADB%" -s %DEV% shell settings put global transition_animation_scale 0.5 >nul 2>nul
+"%ADB%" -s %DEV% shell settings put global animator_duration_scale 0.5 >nul 2>nul
+
 rem "Continuar viendo": permite a Umbral TV ver que se esta reproduciendo (titulo e imagen)
 "%ADB%" -s %DEV% shell cmd notification allow_listener %PKG%/%PKG%.Reproduccion >nul 2>nul
 
@@ -158,6 +164,7 @@ echo Control desde el celular: en Sistema ^> Control remoto escanea el codigo QR
 echo Para manejar todas las apps desde el celular: en el celular, Ajustes ^> Control de apps ^> Activar,
 echo y en la tele acepta "Permitir la depuracion" marcando "Permitir siempre".
 echo Umbral TV se actualiza solo: revisa cada 2 minutos si hay una version nueva.
+echo Las animaciones de la tele quedaron al doble de velocidad.
 pause
 exit /b 0
 

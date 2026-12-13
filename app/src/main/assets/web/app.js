@@ -737,7 +737,7 @@
     if (r.left < cr.left + margen) x = c.scrollLeft - (cr.left + margen - r.left) - cr.width * 0.04;
     else if (r.right > cr.right - margen) x = c.scrollLeft + (r.right - (cr.right - margen)) + cr.width * 0.04;
     if (!el.previousElementSibling) x = 0;
-    if (x !== null) c.scrollTo({ left: Math.max(0, x), behavior: 'smooth' });
+    if (x !== null) c.scrollTo({ left: Math.max(0, x), behavior: 'auto' });
   }
 
   function reveal(el) {
@@ -756,7 +756,7 @@
     if (el.closest('.bar, #notices') || (row && row.id === 'hero')) y = 0;
     else if (top < s.top + pad) y = sc.scrollTop + (top - s.top - pad);
     else if (r.bottom > s.bottom - pad) y = sc.scrollTop + (r.bottom - s.bottom + pad);
-    if (y !== null) sc.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    if (y !== null) sc.scrollTo({ top: Math.max(0, y), behavior: 'auto' });
   }
 
   function move(dir) {
@@ -922,7 +922,7 @@
     const s = {
       name: 'Usuario', locked: !q.has('menu') && !q.has('remoto'), pinLength: 4, pinDefault: true,
       service: !q.has('sin-servicio'), home: !q.has('sin-inicio'), afk: 5,
-      version: '0.4.0', update: q.has('actualizacion') ? { name: '0.4.1', notes: '' } : null,
+      version: '0.5.0', update: q.has('actualizacion') ? { name: '0.5.1', notes: '' } : null,
     };
     let pin = '1234';
     let token = 'k3J9xQ2mV8pL5tR1';

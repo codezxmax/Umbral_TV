@@ -1,6 +1,7 @@
 package com.codezxmax.umbral;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.interfaces.RSAPublicKey;
 import java.text.Normalizer;
@@ -14,6 +15,9 @@ import java.util.function.Supplier;
  * Control de apps por depuración: mantiene una conexión ADB con la propia tele y le manda teclas y texto.
  * Sirve en teles sin el servicio de control remoto de Google, o mientras no está vinculado.
  * Se usa solo si la persona lo activa desde el celular; la tele pide permiso una vez.
+ *
+ * Modo rápido: apenas conecta arranca Inyector en la shell de la tele y le manda cada tecla por una
+ * línea; llega en milisegundos. Si esa tele no lo permite, usa "input keyevent" (más lento).
  */
 final class ControlAdb {
 
@@ -28,41 +32,55 @@ final class ControlAdb {
     }
 
     static final int PUERTO = 5555;
+    static final String CLASE_INYECTOR = "com.codezxmax.umbral.Inyector";
     private static final int ESPERA_PERMISO_MS = 90000;
+    private static final String LISTO = "UMBRAL-INYECTOR-LISTO";
+    private static final String ERROR_INYECTOR = "UMBRAL-INYECTOR-ERROR";
+    private static final String FIN_INYECTOR = "UMB_INY_42_FIN";
 
-    /** Una orden pendiente: teclas (se juntan en un solo "input keyevent") o texto. */
+    /** Una orden pendiente: una tecla, un texto o la escala de las animaciones. */
     private static final class Orden {
         final int tecla;
         final String texto;
+        final String animacion;
 
-        Orden(int tecla, String texto) {
+        Orden(int tecla, String texto, String animacion) {
             this.tecla = tecla;
             this.texto = texto;
+            this.animacion = animacion;
+        }
+
+        boolean esTecla() {
+            return texto == null && animacion == null;
         }
     }
 
     private final Supplier<List<String>> hosts;
     private final Llaves llaves;
+    private final Supplier<String> apk;
     private final String nombre;
     private final Oyente oyente;
     private final int puerto;
-    private final LinkedBlockingDeque<Orden> cola = new LinkedBlockingDeque<>(200);
+    private final LinkedBlockingDeque<Orden> cola = new LinkedBlockingDeque<>(300);
     private final Object espera = new Object();
 
     private volatile boolean activo;
     private volatile boolean vivo;
+    private volatile boolean rapido;
+    private volatile boolean sinInyector;   // esta tele no lo deja correr: no se vuelve a intentar
     private volatile Estado estado = Estado.APAGADO;
     private volatile String detalle = "";
     private volatile Adb adb;
     private Thread hilo;
 
-    ControlAdb(Supplier<List<String>> hosts, Llaves llaves, String nombre, Oyente oyente) {
-        this(hosts, llaves, nombre, oyente, PUERTO);
+    ControlAdb(Supplier<List<String>> hosts, Llaves llaves, Supplier<String> apk, String nombre, Oyente oyente) {
+        this(hosts, llaves, apk, nombre, oyente, PUERTO);
     }
 
-    ControlAdb(Supplier<List<String>> hosts, Llaves llaves, String nombre, Oyente oyente, int puerto) {
+    ControlAdb(Supplier<List<String>> hosts, Llaves llaves, Supplier<String> apk, String nombre, Oyente oyente, int puerto) {
         this.hosts = hosts;
         this.llaves = llaves;
+        this.apk = apk;
         this.nombre = nombre;
         this.oyente = oyente;
         this.puerto = puerto;
@@ -120,18 +138,28 @@ final class ControlAdb {
         return estado == Estado.CONECTADO;
     }
 
+    /** true si las teclas van por el inyector (casi sin espera). */
+    boolean rapido() {
+        return rapido && conectado();
+    }
+
     /** Encola una tecla de Android (KeyEvent.KEYCODE_*). false si no hay conexión ni se está conectando. */
     boolean tecla(int codigo) {
         if (!usable()) return false;
-        return cola.offer(new Orden(codigo, null));
+        return cola.offer(new Orden(codigo, null, null));
     }
 
-    /** Escribe texto en el campo enfocado. Solo letras sin tilde, números y signos comunes (limitación de "input text"). */
+    /** Escribe texto en el campo enfocado. */
     boolean texto(String t) {
         if (!usable()) return false;
-        String limpio = textoSeguro(t);
-        if (limpio.isEmpty()) return true;
-        return cola.offer(new Orden(0, limpio));
+        if (t == null || t.isEmpty()) return true;
+        return cola.offer(new Orden(0, t, null));
+    }
+
+    /** Escala de las animaciones de toda la tele: "0", "0.5" o "1". */
+    boolean animaciones(String escala) {
+        if (!usable() || !(escala.equals("0") || escala.equals("0.5") || escala.equals("1"))) return false;
+        return cola.offer(new Orden(0, null, escala));
     }
 
     private boolean usable() {
@@ -154,6 +182,7 @@ final class ControlAdb {
                 adb = a;
                 pausa = 2000;
                 detalle = "";
+                rapido = iniciarInyector(a);
                 cambiar(Estado.CONECTADO);
                 atender(a);
             } catch (Adb.SinDepuracion e) {
@@ -172,6 +201,7 @@ final class ControlAdb {
                 detalle = String.valueOf(e.getMessage());
             } finally {
                 adb = null;
+                rapido = false;
                 if (a != null) a.close();
             }
             if (!vivo || !activo) continue;
@@ -210,6 +240,29 @@ final class ControlAdb {
         throw ultimo;
     }
 
+    /**
+     * Arranca el inyector en la shell. true si quedó listo; false si esta tele no lo permite
+     * (la shell queda libre para usar "input"). IOException si la shell quedó tomada.
+     */
+    private boolean iniciarInyector(Adb a) throws IOException {
+        if (sinInyector) return false;
+        String ruta = apk == null ? null : apk.get();
+        if (ruta == null || ruta.isEmpty() || ruta.indexOf('\'') >= 0) return false;
+        a.olvidarSalida();
+        a.escribirTexto("CLASSPATH='" + ruta + "' app_process /system/bin " + CLASE_INYECTOR
+                + "; echo UMB_INY_$((6*7))_FIN\n");
+        String r = a.esperarSalida(10000, LISTO, ERROR_INYECTOR, FIN_INYECTOR);
+        if (LISTO.equals(r)) return true;
+        if (r == null) {
+            // Sigue partiendo o se colgó: se le pide que termine para recuperar la shell.
+            a.escribirTexto("q\n");
+            if (a.esperarSalida(5000, FIN_INYECTOR) == null) throw new IOException("el inyector no respondió");
+        }
+        sinInyector = true;
+        detalle = "Esta tele no permite el modo rápido: se usa input, que es más lento.";
+        return false;
+    }
+
     private void atender(Adb a) throws IOException {
         long ultimo = System.currentTimeMillis();
         while (vivo && activo && a.abierto()) {
@@ -222,27 +275,34 @@ final class ControlAdb {
             if (o == null) {
                 if (System.currentTimeMillis() - ultimo > 30000) {
                     ultimo = System.currentTimeMillis();
-                    a.ejecutar("true", 5000);   // nada que hacer: para notar si se cortó la conexión
+                    latido(a);
                 }
                 continue;
             }
-            // Junta las teclas que llegaron mientras tanto: un solo "input keyevent" es mucho más rápido
             List<Orden> lote = new ArrayList<>();
             lote.add(o);
             Orden sig;
-            while (o.texto == null && lote.size() < 20 && (sig = cola.peekFirst()) != null && sig.texto == null) {
-                lote.add(cola.pollFirst());
-            }
-            String cmd;
-            if (o.texto != null) {
-                cmd = "input text '" + o.texto + "'";
-            } else {
-                StringBuilder b = new StringBuilder("input keyevent");
-                for (Orden t : lote) b.append(' ').append(t.tecla);
-                cmd = b.toString();
+            if (rapido) {
+                // Todo lo que esté esperando sale en un solo envío.
+                while (lote.size() < 60 && (sig = cola.peekFirst()) != null) lote.add(cola.pollFirst());
+            } else if (o.esTecla()) {
+                // Junta las teclas: un solo "input keyevent" es mucho más rápido que varios.
+                while (lote.size() < 20 && (sig = cola.peekFirst()) != null && sig.esTecla()) lote.add(cola.pollFirst());
             }
             try {
-                a.ejecutar(cmd, 8000);
+                if (rapido) {
+                    if (a.salidaContiene(FIN_INYECTOR)) {
+                        // El inyector se cerró: se sigue con "input" en esta conexión.
+                        rapido = false;
+                        for (int i = lote.size() - 1; i >= 0; i--) cola.offerFirst(lote.get(i));
+                        continue;
+                    }
+                    StringBuilder b = new StringBuilder();
+                    for (Orden x : lote) lineas(x, b);
+                    a.escribirTexto(b.toString());
+                } else {
+                    a.ejecutar(comandoLento(lote), 8000);
+                }
             } catch (Adb.NoEnviado e) {
                 for (int i = lote.size() - 1; i >= 0; i--) cola.offerFirst(lote.get(i));   // salen al reconectar
                 throw e;
@@ -252,11 +312,52 @@ final class ControlAdb {
         if (!a.abierto()) throw new IOException("se cortó la conexión con la tele");
     }
 
+    /** Sin nada que hacer por un rato: revisa que la conexión (y el inyector) sigan vivos. */
+    private void latido(Adb a) throws IOException {
+        if (rapido) {
+            a.olvidarSalida();
+            a.escribirTexto("p\n");
+            if (a.esperarSalida(5000, "pong") == null) throw new IOException("el inyector no responde");
+        } else {
+            a.ejecutar("true", 5000);
+        }
+    }
+
+    private static void lineas(Orden o, StringBuilder b) {
+        if (o.animacion != null) {
+            b.append("a ").append(o.animacion).append('\n');
+        } else if (o.texto != null) {
+            // En partes cortas: la terminal de la tele tiene un largo máximo por línea.
+            String t = o.texto;
+            for (int i = 0; i < t.length(); ) {
+                int fin = Math.min(t.length(), i + 120);
+                if (fin < t.length() && Character.isHighSurrogate(t.charAt(fin - 1))) fin--;
+                b.append("t ").append(ServidorRemoto.base64(t.substring(i, fin).getBytes(StandardCharsets.UTF_8))).append('\n');
+                i = fin;
+            }
+        } else {
+            b.append("k ").append(o.tecla).append('\n');
+        }
+    }
+
+    private static String comandoLento(List<Orden> lote) {
+        Orden o = lote.get(0);
+        if (o.animacion != null) {
+            String e = o.animacion;
+            return "settings put global window_animation_scale " + e + "; settings put global transition_animation_scale "
+                    + e + "; settings put global animator_duration_scale " + e;
+        }
+        if (o.texto != null) return "input text '" + textoSeguro(o.texto) + "'";
+        StringBuilder b = new StringBuilder("input keyevent");
+        for (Orden t : lote) b.append(' ').append(t.tecla);
+        return b.toString();
+    }
+
     /* ---------- utilidades ---------- */
 
     /**
-     * Deja solo lo que "input text" sabe escribir, sin nada que la shell pueda interpretar:
-     * letras sin tilde, números y algunos signos; los espacios van como %s.
+     * Para el modo lento: deja solo lo que "input text" sabe escribir, sin nada que la shell pueda
+     * interpretar: letras sin tilde, números y algunos signos; los espacios van como %s.
      */
     static String textoSeguro(String t) {
         if (t == null) return "";

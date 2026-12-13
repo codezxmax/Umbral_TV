@@ -537,6 +537,7 @@ final class ControlTV {
         Socket s = new Socket();
         try {
             s.connect(new InetSocketAddress(host, puerto), 3000);
+            s.setTcpNoDelay(true);   // cada tecla sale al tiro, sin esperar a juntar más datos
             return s;
         } catch (IOException | RuntimeException e) {
             cerrar(s);

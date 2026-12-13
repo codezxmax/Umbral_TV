@@ -86,6 +86,8 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private ControlTV control;
     private ControlAdb adb;
     private volatile String enPantalla = "";
+    private volatile long ultimaActividad;
+    private volatile boolean avisarConexion;   // anunciar "Listo" solo cuando la persona lo activó
 
     Acciones(UmbralService servicio) {
         this.servicio = servicio;
@@ -108,8 +110,8 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         t.start();
         control = new ControlTV(carpeta, "Umbral TV", this::hosts, this);
         control.iniciar();
-        adb = new ControlAdb(this::hosts, () -> Certificado.cargarOCrear(carpeta, "Umbral TV"), "umbral-tv@tele",
-                this::adbCambio);
+        adb = new ControlAdb(this::hosts, () -> Certificado.cargarOCrear(carpeta, "Umbral TV"),
+                () -> app.getApplicationInfo().sourceDir, "umbral-tv@tele", this::adbCambio);
         adb.iniciar(Store.adbActivo(app));
         activa = this;
     }
@@ -209,7 +211,12 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             return;
         }
         String t = m.optString("t");
-        if (!t.equals("ping")) MainActivity.ejecutar("umbral.actividad()");
+        // Avisa a la interfaz que hay actividad (para el modo AFK), sin llenarla de llamadas en cada tecla.
+        long ahora = SystemClock.uptimeMillis();
+        if (!t.equals("ping") && ahora - ultimaActividad > 3000) {
+            ultimaActividad = ahora;
+            MainActivity.ejecutar("umbral.actividad()");
+        }
         switch (t) {
             case "ping":
                 s.enviar("{\"t\":\"pong\"}");
@@ -241,10 +248,14 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 codigo(s, m.optString("v"));
                 break;
             case "adb-activar":
+                avisarConexion = true;
                 Store.setAdbActivo(app, true);
                 adb.activar();
                 aviso(s, "Mira la tele: si pregunta «¿Permitir la depuración?», marca «Permitir siempre» y acepta con el control de la tele.");
                 difundir(estado());
+                break;
+            case "animaciones":
+                animaciones(s, m.optString("v"));
                 break;
             case "adb-desactivar":
                 Store.setAdbActivo(app, false);
@@ -511,12 +522,25 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private void adbCambio(ControlAdb.Estado e) {
         if (e == ControlAdb.Estado.PERMISO) {
             difundir(avisoJson("La tele está preguntando «¿Permitir la depuración?»: marca «Permitir siempre» y acepta con el control de la tele."));
-        } else if (e == ControlAdb.Estado.CONECTADO) {
-            difundir(avisoJson("Listo: ya puedes manejar todas las apps desde el celular."));
+        } else if (e == ControlAdb.Estado.CONECTADO && avisarConexion) {
+            avisarConexion = false;
+            difundir(avisoJson(adb.rapido() ? "Listo: ya puedes manejar todas las apps desde el celular, en modo rápido."
+                    : "Listo: ya puedes manejar todas las apps desde el celular."));
         } else if (e == ControlAdb.Estado.SIN_DEPURACION && adb != null && adb.activo()) {
             difundir(avisoJson("La tele no tiene la depuración por red encendida. Mira cómo activarla en Ajustes del celular."));
         }
         difundir(estado());
+    }
+
+    /** Velocidad de toda la tele: la escala de sus animaciones (0, 0.5 o 1). */
+    private void animaciones(ServidorRemoto.Sesion s, String escala) {
+        if (!adb.conectado()) {
+            aviso(s, "Para cambiar esto, activa primero el control de apps por depuración.");
+            return;
+        }
+        if (!adb.animaciones(escala)) return;
+        aviso(s, escala.equals("0") ? "Listo: la tele quedó sin animaciones."
+                : escala.equals("0.5") ? "Listo: animaciones al doble de rápido." : "Listo: animaciones normales.");
     }
 
     private void buscarCiudad(ServidorRemoto.Sesion s, String q) {
@@ -574,6 +598,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             o.put("avanzadoDetalle", control == null ? "" : control.detalle());
             o.put("adb", estadoAdb());
             o.put("adbDetalle", adb == null ? "" : adb.detalle());
+            o.put("adbRapido", adb != null && adb.rapido());
             o.put("manejaApps", control != null && adb != null && manejaApps());
             o.put("app", enPantalla);
             o.put("appNombre", nombreApp(enPantalla));

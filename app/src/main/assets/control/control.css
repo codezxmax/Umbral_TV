@@ -77,7 +77,7 @@ svg {
   align-items: center;
   gap: 12px;
   padding: 14px 18px 12px;
-  background: linear-gradient(180deg, rgba(13, 18, 32, .97), rgba(13, 18, 32, .85));
+  background: #0f1525;
   border-bottom: 1px solid var(--line);
 }
 
@@ -533,6 +533,16 @@ select option { color: #0a0f2e; }
 
 .metodo .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .metodo .dos .b { margin-top: 12px; }
+
+.opciones {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.opciones .b { min-height: 46px; margin-top: 0; padding: 8px 4px; font-size: 14px; white-space: nowrap; }
+.opciones.apagado .b { opacity: .45; }
 
 .detalle {
   margin-top: 10px;
