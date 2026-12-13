@@ -31,6 +31,14 @@ final class Recursos {
         if (ruta.contains("..")) return estado(404, "Not Found");
         if (ruta.startsWith("/banner/")) return png(Apps.image(c, ruta.substring(8), true));
         if (ruta.startsWith("/icon/")) return png(Apps.image(c, ruta.substring(6), false));
+        if (ruta.equals("/continuar.jpg")) {
+            File f = Continuar.archivoArte(c);
+            try {
+                return new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
+            } catch (IOException e) {
+                return estado(404, "Not Found");
+            }
+        }
         if (ruta.startsWith("/fondo/")) {
             File f = Fondos.archivo(c, ruta.substring(7));
             if (f == null) return estado(404, "Not Found");

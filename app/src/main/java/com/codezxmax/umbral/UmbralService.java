@@ -63,6 +63,7 @@ public class UmbralService extends AccessibilityService {
     private final Set<String> keyboards = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String previous;
+    private volatile Set<String> lanzables = new HashSet<>();   // apps de la lista de apps (para "Continuar")
     private boolean onStockHome;   // lo último que apareció es un inicio que no es Umbral
     private int retries;
     private long lastShown;
@@ -187,6 +188,15 @@ public class UmbralService extends AccessibilityService {
         handler.removeCallbacks(check);
         if (Store.isLocked(this) && !allowed.contains(pkg)) {
             show(MainActivity.EXTRA_LOCK, false);
+            return;
+        }
+        // La última app que se usó, para la tarjeta "Continuar" del menú.
+        if (lanzables.contains(pkg) && !pkg.startsWith("com.android.tv.settings")) {
+            try {
+                Continuar.ultimaApp(this, pkg);
+            } catch (RuntimeException ignorado) {
+                // no es importante
+            }
         }
     }
 
@@ -278,6 +288,7 @@ public class UmbralService extends AccessibilityService {
             Intent i = new Intent(Intent.ACTION_MAIN).addCategory(category);
             for (ResolveInfo ri : pm.queryIntentActivities(i, 0)) launchable.add(ri.activityInfo.packageName);
         }
+        lanzables = launchable;
 
         otherHomes.clear();
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);

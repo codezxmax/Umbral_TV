@@ -25,6 +25,7 @@
 - 🔒 **Pide tu PIN** al prender la tele y al volver del modo de espera.
 - 🏠 **Toma el botón Inicio**: el control abre Umbral TV en vez del inicio de Android TV.
 - 📺 **Reúne todo en un menú**: tus apps, las entradas HDMI y los ajustes, con el clima de tu ciudad.
+- ▶️ **Continuar viendo**: vuelve a lo último que viste con un botón.
 - 📱 **Se maneja desde el celular**, Android o iPhone, escaneando un código QR. Sin instalar nada.
 - 🔑 **Escribe por ti los códigos de perfil**, por ejemplo el PIN de un perfil de Netflix.
 - 🌄 **Modo AFK**: paisajes, el clima, cuándo llueve y frases motivadoras cuando nadie usa la tele.
@@ -53,7 +54,7 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 ## 📱 Control desde el celular
 
 <p align="center">
-  <img src="docs/control-celular.png" width="88%" alt="Control remoto en el celular: cruz, teclado y perfiles">
+  <img src="docs/control-celular.png" width="88%" alt="Control remoto en el celular: cruz, teclado y control de apps">
 </p>
 
 1. En la tele, entra a **Sistema › Control remoto**. Aparece un código QR.
@@ -66,14 +67,24 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 | ⌨️ **Teclado** | Lo que escribes aparece al instante en la tele, con sugerencias de lo que ya buscaste y textos guardados, como un correo. |
 | 🧩 **Apps** | Abre cualquier app de la tele, o un enlace de YouTube u otra página. |
 | 🔑 **Perfiles** | Guarda el código de un perfil y la tele lo escribe sola cuando lo pide. |
-| ⚙️ **Ajustes** | Vincular el control avanzado, elegir la ciudad del clima, el tiempo del modo AFK y bloquear la tele. |
+| ⚙️ **Ajustes** | Control de apps (por depuración o vinculando la tele), la ciudad del clima, el tiempo del modo AFK y bloquear la tele. |
 
-> [!NOTE]
-> Para moverte y escribir **dentro de Netflix, YouTube y las demás apps**, toca **Vincular** en *Ajustes* una sola vez y escribe el código que aparece en la tele. Sin vincular igual funcionan las apps, los enlaces, el volumen, la reproducción y el menú de Umbral TV.
+### 🕹️ Control de apps
+
+Para moverte y escribir **dentro de Netflix, YouTube y las demás apps**, activa en el celular *Ajustes › Control de apps* una de estas dos opciones (con una basta):
+
+- **Por depuración (recomendado):** usa la depuración por red de la tele, la misma que usa `instalar.bat`. Toca **Activar** y, cuando la tele pregunte «¿Permitir la depuración?», marca **Permitir siempre** y acepta con el control de la tele. Se hace una sola vez.
+- **Vinculando la tele:** si tu tele trae el control remoto de Google, toca **Vincular** y escribe el código de 6 caracteres que aparece en la tele.
+
+Sin ninguna de las dos igual funcionan las apps, los enlaces, el volumen, la reproducción y el menú de Umbral TV.
 
 <p align="center">
   <img src="docs/control-remoto.jpg" width="70%" alt="Código QR del control remoto en la tele">
 </p>
+
+## ▶️ Continuar viendo
+
+Arriba de tus apps aparece lo último que viste, con su imagen y el botón **Reproducir**. Umbral TV lo sabe por las sesiones de reproducción de Android (lo mismo que usa la tarjeta «Reproduciendo» de la tele); `instalar.bat` le da ese permiso. Si la tele no lo permite, la tarjeta muestra la última app que usaste.
 
 ## 🌄 Modo AFK
 
@@ -98,6 +109,8 @@ Mientras la tele está prendida, Umbral TV revisa **cada 2 minutos** si hay una 
 
 - Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
+- El control por depuración solo manda teclas y texto a la tele (los mismos `input keyevent` e `input text` de un PC). Su llave queda en la carpeta privada de la app.
+- «Continuar viendo» solo guarda el título, la imagen y la app de lo último que se reprodujo. No lee ni guarda tus notificaciones.
 - Los códigos de perfil se guardan cifrados con una llave que no sale de la tele, y nunca se envían al celular.
 - Usa el permiso de accesibilidad para saber qué app está abierta, atender el botón Inicio y cumplir algunas teclas que mandas desde el celular. No lee lo que muestra la pantalla.
 
@@ -109,6 +122,8 @@ Mientras la tele está prendida, Umbral TV revisa **cada 2 minutos** si hay una 
 | `UmbralService` | Muestra el inicio de sesión al encender, toma el botón Inicio y revisa actualizaciones, clima y fotos. |
 | `ServidorRemoto` y `Acciones` | Entregan el control al celular y cumplen lo que pide: teclas, texto, apps, perfiles y ajustes. |
 | `ControlTV` | Se vincula con el servicio de control remoto de Android TV para usar el teclado y las flechas en cualquier app. |
+| `ControlAdb` y `Adb` | El control de apps por depuración: se conecta a la depuración por red de la propia tele y manda teclas y texto. |
+| `Reproduccion` y `Continuar` | Saben qué se está reproduciendo para la tarjeta «Continuar viendo». |
 | `Perfiles` | Guarda cifrados los códigos de perfil, los textos guardados y lo que buscaste. |
 | `Clima` y `Fondos` | Traen el pronóstico y las fotos del modo AFK. |
 | `ProtectorPantalla` | El modo AFK como protector de pantalla de Android TV. |
@@ -117,8 +132,9 @@ Mientras la tele está prendida, Umbral TV revisa **cada 2 minutos** si hay una 
 
 ## 🛠️ Si algo sale mal
 
-- **El celular no abre el control:** revisa que esté en el mismo wifi que la tele y escanea el código otra vez.
-- **El control avanzado dice «No disponible»:** tu tele no trae el servicio de control remoto de Google. Lo básico sigue funcionando.
+- **El celular no maneja Netflix o YouTube:** activa *Ajustes › Control de apps* en el celular. Si dice que la depuración por red está apagada, actívala en *Opciones para desarrolladores* de la tele.
+- **«Vincular» dice que no está disponible:** tu tele no trae el control remoto de Google. Usa el control por depuración.
+- **El celular no abre el control:** revisa que esté en el mismo wifi que la tele. La ventana del QR muestra otras direcciones para probar.
 - **Al salir de una app aparece el inicio antiguo:** abre `instalar.bat` otra vez y acepta desactivar el inicio antiguo.
 - **Olvidaste el PIN:** `adb shell pm clear com.codezxmax.umbral` (vuelve a 1234).
 - **Quieres volver al inicio de siempre:** `adb shell pm enable com.google.android.tvlauncher` y después `adb uninstall com.codezxmax.umbral`

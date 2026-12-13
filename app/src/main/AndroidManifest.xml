@@ -7,6 +7,9 @@
     <!-- El WebView no sale a la red (todo se sirve desde la app), pero lo necesita declarado. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Para saber la dirección de la tele en la red (la del código QR del control). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Para instalar las actualizaciones de Umbral (Android pide confirmarlas). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -85,6 +88,17 @@
             <intent-filter>
                 <action android:name="android.service.dreams.DreamService" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
+        <!-- Lee qué se está reproduciendo para "Continuar viendo" (instalar.bat lo habilita). -->
+        <service
+            android:name=".Reproduccion"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
 

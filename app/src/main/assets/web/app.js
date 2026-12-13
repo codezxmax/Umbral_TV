@@ -7,6 +7,7 @@
  *   ?afk            modo protector de pantalla (lo que muestra el protector de Android)
  *   ?clima=61       código del clima simulado (61 = lluvia); ?sin-clima para no tener clima
  *   ?sin-servicio, ?sin-inicio, ?actualizacion   avisos del menú
+ *   ?sin-continuar, ?continuar=app               tarjeta "Continuar viendo"
  */
 (() => {
   'use strict';
@@ -27,16 +28,82 @@
   const ICON = {
     del: '<path d="M9 6h11v12H9l-6-6z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/>',
     ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-    settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4.9a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.4A7.6 7.6 0 0 0 7 6.4l-2.4-.9-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.4h4l.4-2.4a7.6 7.6 0 0 0 2.6-1.5l2.4.9 2-3.4z"/>',
     key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.4-3.6 4.3-5.5 7.5-5.5s6.1 1.9 7.5 5.5"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     input: '<path d="M3.5 8.5h17v4l-2.5 3h-12l-2.5-3z"/><path d="M8 11.5h8"/>',
+    hdmi: '<path d="M3 8h18v5l-2.5 3h-13L3 13z"/><path d="M7 11h10"/>',
+    tv: '<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/>',
+    pc: '<rect x="4.5" y="5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
+    av: '<circle cx="7" cy="12" r="3"/><circle cx="17" cy="12" r="3"/><path d="M7 12h.01M17 12h.01"/>',
     update: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
     celular: '<rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.5 18.5h3"/>',
     afk: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.6 16.4l5-5 4 4 2.4-2.4 5.4 5.4"/><circle cx="16" cy="9.2" r="1.5"/>',
+    wifi: '<path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.8 12.5a9.3 9.3 0 0 1 12.4 0"/><path d="M9.1 16a4.6 4.6 0 0 1 5.8 0"/><path d="M12 19.5h.01"/>',
+    buscar: '<circle cx="11" cy="11" r="6.5"/><path d="M20.5 20.5l-4.9-4.9"/>',
+    aviso: '<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.3h.01"/>',
+    flecha: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   };
   const svg = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+  const PLAY = '<svg class="lleno" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8v14.4c0 .8.9 1.3 1.6.8l11-7.2c.6-.4.6-1.2 0-1.6l-11-7.2C7.9 3.5 7 4 7 4.8z"/></svg>';
+
+  /* Avatar ilustrado (propio de Umbral TV) */
+  const AVATAR = '<svg viewBox="0 0 120 120" aria-hidden="true"><defs>' +
+    '<linearGradient id="av-f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9ecff"/><stop offset="1" stop-color="#93bdf2"/></linearGradient>' +
+    '<clipPath id="av-c"><circle cx="60" cy="60" r="60"/></clipPath></defs>' +
+    '<g clip-path="url(#av-c)"><rect width="120" height="120" fill="url(#av-f)"/>' +
+    '<path d="M14 126c2-26 21-40 46-40s44 14 46 40z" fill="#ffb53f"/>' +
+    '<path d="M44 88c4 7 9 10 16 10s12-3 16-10" fill="none" stroke="#f08f1c" stroke-width="3"/>' +
+    '<path d="M51 70h18v16c0 5-4 8-9 8s-9-3-9-8z" fill="#eaa785"/>' +
+    '<ellipse cx="41.5" cy="57" rx="4.6" ry="6.4" fill="#f0b38f"/><ellipse cx="78.5" cy="57" rx="4.6" ry="6.4" fill="#f0b38f"/>' +
+    '<ellipse cx="60" cy="54" rx="19" ry="22.5" fill="#f7c7a5"/>' +
+    '<path d="M39.5 52c-3-17 8-30 23-30 13 0 22 8 21.5 21-.1 3.4-.8 6.4-2 9.3-2.2-7.6-7.8-13-16-14.6-6.3 5.4-15.6 9-26.5 14.3z" fill="#3b3f9e"/>' +
+    '<path d="M57 25c7-4 18-3 23 4" fill="none" stroke="#5a61c9" stroke-width="3" stroke-linecap="round"/>' +
+    '<circle cx="52.5" cy="57" r="2.3" fill="#2c2a3a"/><circle cx="67.5" cy="57" r="2.3" fill="#2c2a3a"/>' +
+    '<path d="M53.5 66c3.8 3.6 9.2 3.6 13 0" fill="none" stroke="#c4614e" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<circle cx="48" cy="63" r="3.2" fill="#f4a08a" opacity=".55"/><circle cx="72" cy="63" r="3.2" fill="#f4a08a" opacity=".55"/>' +
+    '</g></svg>';
+
+  /* Íconos del clima a color */
+  const NUBE_C = 'M7 19h10.5a4 4 0 0 0 .6-7.95 6 6 0 0 0-11.5-1.4A4.7 4.7 0 0 0 7 19z';
+  const SOL_C = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#cl-sol)"/>` +
+    [0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
+      const rad = (a * Math.PI) / 180;
+      const x1 = cx + Math.cos(rad) * (r + 1.6);
+      const y1 = cy + Math.sin(rad) * (r + 1.6);
+      const x2 = cx + Math.cos(rad) * (r + 3.4);
+      const y2 = cy + Math.sin(rad) * (r + 3.4);
+      return `<path d="M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}" stroke="#ffb22e" stroke-width="1.7" stroke-linecap="round"/>`;
+    }).join('');
+  const DEFS_C = '<defs><radialGradient id="cl-sol" cx="40%" cy="35%"><stop offset="0" stop-color="#ffe680"/><stop offset="1" stop-color="#ffb21f"/></radialGradient>' +
+    '<linearGradient id="cl-nube" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cdd8ea"/></linearGradient>' +
+    '<linearGradient id="cl-gris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b8c3d6"/><stop offset="1" stop-color="#7d8aa3"/></linearGradient></defs>';
+  const NUBE_EN = (y, gris) => `<path d="${NUBE_C}" transform="translate(0 ${y})" fill="url(#${gris ? 'cl-gris' : 'cl-nube'})"/>`;
+  const GOTAS = '<path d="M8.5 20.8l-.9 2.2M12.5 20.8l-.9 2.2M16.5 20.8l-.9 2.2" stroke="#5db2ff" stroke-width="1.8" stroke-linecap="round"/>';
+  const DIBUJOS_C = {
+    sol: SOL_C(12, 12, 5),
+    luna: '<path d="M18.8 15.4A8 8 0 0 1 8.6 5.2a8 8 0 1 0 10.2 10.2z" fill="#ffe08a"/>',
+    'parcial-dia': SOL_C(9, 8.5, 3.8) + NUBE_EN(1.5),
+    'parcial-noche': '<path d="M14.6 10.6A5.6 5.6 0 0 1 7.5 3.5a5.6 5.6 0 1 0 7.1 7.1z" fill="#ffe08a"/>' + NUBE_EN(1.5),
+    nublado: NUBE_EN(0),
+    niebla: NUBE_EN(-2.5) + '<path d="M5 19.5h14M7 22.5h10" stroke="#b8c3d6" stroke-width="1.8" stroke-linecap="round"/>',
+    llovizna: NUBE_EN(-2.5) + '<path d="M9 21h.01M13 21h.01M17 21h.01M11 23.4h.01M15 23.4h.01" stroke="#5db2ff" stroke-width="2.2" stroke-linecap="round"/>',
+    lluvia: NUBE_EN(-2.5, true) + GOTAS,
+    tormenta: NUBE_EN(-2.5, true) + '<path d="M12.8 17.6l-2.3 3.4h3l-2.2 3.4" fill="none" stroke="#ffc83d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+    nieve: NUBE_EN(-2.5) + '<path d="M9 21.2h.01M13 21.2h.01M17 21.2h.01M11 23.6h.01M15 23.6h.01" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>',
+  };
+  let idSvg = 0;   // cada dibujo usa sus propios id: un degradado dentro de algo oculto no se pinta en otro lado
+
+  function climaIcono(codigo, dia) {
+    const t = AFK.tipo(codigo);
+    let d = t;
+    if (t === 'despejado') d = dia ? 'sol' : 'luna';
+    else if (t === 'parcial') d = dia ? 'parcial-dia' : 'parcial-noche';
+    const n = ++idSvg;
+    return `<svg class="c" viewBox="0 0 24 26" aria-hidden="true">${DEFS_C}${DIBUJOS_C[d] || DIBUJOS_C.nublado}</svg>`
+      .replace(/cl-(sol|nube|gris)/g, `cl-$1-${n}`);
+  }
 
   let st = readState();
   let current = null;        // 'lock' | 'home'
@@ -74,27 +141,32 @@
     $$('[data-name]').forEach((e) => { e.textContent = name; });
     $$('[data-initial]').forEach((e) => { e.textContent = (name.charAt(0) || '·').toUpperCase(); });
     $$('[data-version]').forEach((e) => { e.textContent = st.version ? `Umbral TV ${st.version}` : ''; });
+    $$('[data-avatar]').forEach((e) => { if (!e.firstChild) e.innerHTML = AVATAR.replace(/av-([fc])/g, `av-$1-${++idSvg}`); });
+    $('#lock-hint').textContent = `Ingresa los ${st.pinLength} dígitos para desbloquear`;
   }
 
   function renderClima() {
     const c = tiene('clima') ? parse(B.clima(), null) : null;
     const chip = $('[data-clima-chip]');
+    const sep = $('[data-clima-sep]');
     const linea = $('[data-clima-linea]');
     if (!c || !c.actual) {
       chip.hidden = true;
+      sep.hidden = true;
       linea.hidden = true;
       return;
     }
-    const icono = AFK.icono(c.actual.codigo, c.actual.dia);
-    const temp = AFK.grados(c.actual.temp);
+    const icono = () => climaIcono(c.actual.codigo, c.actual.dia);   // uno distinto para cada lugar
+    const temp = `${Math.round(Number(c.actual.temp))}°C`;
     const desc = AFK.texto(c.actual.codigo);
     const firma = `${temp}|${c.actual.codigo}|${c.actual.dia}|${c.ciudad}`;
     if (chip.dataset.firma !== firma) {
       chip.dataset.firma = firma;
-      chip.innerHTML = `${icono}<b>${temp}</b><span>${esc(c.ciudad || desc)}</span>`;
-      linea.innerHTML = `${icono}<b>${temp}</b>${esc(desc)}${c.ciudad ? ` · ${esc(c.ciudad)}` : ''}`;
+      chip.innerHTML = `${icono()}<span>${temp} · ${esc(desc)}</span>`;
+      linea.innerHTML = `${icono()}<span>${temp}${c.ciudad ? ` · ${esc(c.ciudad)}` : ` · ${esc(desc)}`}</span>`;
     }
     chip.hidden = false;
+    sep.hidden = false;
     linea.hidden = false;
   }
 
@@ -122,8 +194,8 @@
   }
 
   function fail(dots, msg, text) {
+    msg.className = 'msg err';
     msg.textContent = text;
-    msg.classList.add('err');
     dots.classList.remove('shake');
     void dots.offsetWidth;
     dots.classList.add('shake', 'err');
@@ -172,17 +244,43 @@
 
   function lockMessage() {
     const m = $('#lock-msg');
-    m.classList.remove('err');
-    m.textContent = st.pinDefault ? 'PIN inicial: 1234' : '';
+    if (st.pinDefault) {
+      m.className = 'msg pin-inicial';
+      m.innerHTML = `${svg('key')}PIN inicial: 1234`;
+    } else {
+      m.className = 'msg';
+      m.textContent = '';
+    }
   }
 
-  /* ---------- menú ---------- */
+  /* ---------- menú: botones redondos de arriba ---------- */
+
+  function renderRedondos() {
+    const box = $('#redondos');
+    if (box.childElementCount) return;
+    [
+      ['celular', 'Control desde el celular', abrirRemoto],
+      ['wifi', 'Red', () => B.openNetwork && B.openNetwork()],
+      ['buscar', 'Buscar', () => { if (!(B.openSearch && yes(B.openSearch()))) toast('Esta tele no tiene búsqueda'); }],
+      ['ajustes', 'Ajustes del TV', () => B.openSettings()],
+    ].forEach(([icono, nombre, fn]) => {
+      const b = document.createElement('button');
+      b.className = 'redondo f';
+      b.tabIndex = -1;
+      b.innerHTML = svg(icono);
+      b.setAttribute('aria-label', nombre);
+      b.addEventListener('click', fn);
+      box.appendChild(b);
+    });
+  }
+
+  /* ---------- menú: apps ---------- */
 
   const SWATCH = [
-    'linear-gradient(135deg, #1e3a8a, #4c1d95)', 'linear-gradient(135deg, #0e4f6e, #1e3a8a)',
-    'linear-gradient(135deg, #3b1f6e, #6b2163)', 'linear-gradient(135deg, #134e4a, #1e3a8a)',
-    'linear-gradient(135deg, #1f2a6b, #0f5a73)', 'linear-gradient(135deg, #4a1d6e, #1d3f8a)',
-    'linear-gradient(135deg, #18456b, #3d2a7a)', 'linear-gradient(135deg, #0f3b5e, #4b2b80)',
+    'linear-gradient(135deg, #2b3a6b, #4a2f70)', 'linear-gradient(135deg, #12506e, #2b3a6b)',
+    'linear-gradient(135deg, #5a2a55, #2e2f6b)', 'linear-gradient(135deg, #1f5a52, #213a6b)',
+    'linear-gradient(135deg, #6b3a16, #6b1f3a)', 'linear-gradient(135deg, #3d2f7a, #1d4f7a)',
+    'linear-gradient(135deg, #1b4d6b, #4b2b80)', 'linear-gradient(135deg, #2f3b4f, #1f2a3d)',
   ];
 
   function placeholder(a) {
@@ -242,6 +340,7 @@
     grid.innerHTML = '';
     if (!list.length) grid.innerHTML = '<p class="empty">No hay apps para mostrar.</p>';
     list.forEach((a) => grid.appendChild(appCard(a)));
+    $('#apps-cuenta').textContent = list.length ? (list.length === 1 ? '1 app' : `${list.length} apps`) : '';
     appsLoaded = true;
     if (keep) {
       const again = grid.querySelector(`[data-pkg="${CSS.escape(keep)}"]`);
@@ -250,21 +349,30 @@
     ensureFocus();
   }
 
-  function tile(icon, text, onClick) {
+  function pildora(icon, text, onClick) {
     const b = document.createElement('button');
-    b.className = 'tile f';
+    b.className = 'pildora f';
     b.tabIndex = -1;
-    b.innerHTML = `<span class="ico">${svg(icon)}</span><span class="txt"></span>`;
-    b.querySelector('.txt').textContent = text;
+    b.innerHTML = `${svg(icon)}<span></span>`;
+    b.querySelector('span').textContent = text;
     b.addEventListener('click', onClick);
     return b;
+  }
+
+  function iconoEntrada(label) {
+    const l = String(label).toLowerCase();
+    if (/hdmi/.test(l)) return 'hdmi';
+    if (/pc|vga|computador/.test(l)) return 'pc';
+    if (/\bav\b|video|compuesto|componente/.test(l)) return 'av';
+    if (/tv|antena|cable|sintoniza|tdt|isdb|atsc|dvb/.test(l)) return 'tv';
+    return 'input';
   }
 
   function loadInputs() {
     const list = parse(B.inputs(), []);
     const grid = $('#inputs');
     grid.innerHTML = '';
-    list.forEach((i) => grid.appendChild(tile('input', i.label, () => {
+    list.forEach((i) => grid.appendChild(pildora(iconoEntrada(i.label), i.label, () => {
       if (!yes(B.openInput(i.id))) toast(`No se pudo abrir ${i.label}`);
     })));
     $('#row-inputs').hidden = !list.length;
@@ -274,17 +382,57 @@
   function renderSystem() {
     const grid = $('#system');
     if (grid.childElementCount) return;
-    grid.appendChild(tile('celular', 'Control remoto', abrirRemoto));
-    grid.appendChild(tile('afk', 'Modo AFK', () => AFK.iniciar(B)));
-    grid.appendChild(tile('settings', 'Ajustes del TV', () => B.openSettings()));
-    grid.appendChild(tile('key', 'Cambiar PIN', openPinChange));
-    grid.appendChild(tile('user', 'Tu nombre', () => B.editName()));
-    grid.appendChild(tile('lock', 'Bloquear', () => { B.lock(); sync(); }));
-    grid.appendChild(tile('update', 'Actualizar', () => {
+    grid.appendChild(pildora('celular', 'Control remoto', abrirRemoto));
+    grid.appendChild(pildora('afk', 'Modo AFK', () => AFK.iniciar(B)));
+    grid.appendChild(pildora('key', 'Cambiar PIN', openPinChange));
+    grid.appendChild(pildora('user', 'Tu nombre', () => B.editName()));
+    grid.appendChild(pildora('lock', 'Bloquear', () => { B.lock(); sync(); }));
+    grid.appendChild(pildora('update', 'Actualizar', () => {
       if (st.update) { startUpdate(); return; }
       toast('Buscando una versión nueva…');
       B.checkUpdate();
     }));
+  }
+
+  /* ---------- menú: continuar viendo ---------- */
+
+  function renderHero() {
+    const c = tiene('continuar') ? parse(B.continuar(), null) : null;
+    const hero = $('#hero');
+    if (!c || !c.pkg) {
+      const tenia = !hero.hidden;
+      hero.hidden = true;
+      hero.dataset.firma = '';
+      if (tenia) ensureFocus();
+      return;
+    }
+    const firma = `${c.pkg}|${c.titulo}|${c.subtitulo}|${c.arte || ''}|${c.fuente}`;
+    hero.hidden = false;
+    if (hero.dataset.firma === firma) return;
+    hero.dataset.firma = firma;
+    const deVideo = c.fuente === 'sesion';
+    $('#hero-kicker').textContent = deVideo ? `Continuar viendo en ${c.app}` : `Continuar en ${c.app}`;
+    $('#hero-titulo').textContent = deVideo && c.subtitulo ? `${c.titulo} • ${c.subtitulo}` : c.titulo;
+    const boton = $('#hero-boton');
+    boton.innerHTML = `${PLAY}<span>${deVideo ? 'Reproducir' : `Abrir ${esc(c.app)}`}</span>`;
+    boton.onclick = () => {
+      if (!yes(B.reanudar(c.pkg))) toast(`No se pudo abrir ${c.app}`);
+    };
+    const arte = $('#hero-arte');
+    arte.className = 'hero-arte';
+    arte.innerHTML = '';
+    const img = new Image();
+    img.alt = '';
+    if (c.arte) {
+      img.src = c.arte;
+    } else if (real) {
+      arte.classList.add('banner');
+      img.onerror = () => { img.src = '/icon/' + encodeURIComponent(c.pkg); img.onerror = () => img.remove(); };
+      img.src = '/banner/' + encodeURIComponent(c.pkg);
+    } else {
+      return;
+    }
+    arte.appendChild(img);
   }
 
   /* ---------- actualizaciones ---------- */
@@ -303,17 +451,17 @@
     else toast(st.version ? `Ya tienes la versión más nueva (${st.version})` : 'Ya tienes la versión más nueva');
   }
 
-  function notice(html, action, fn) {
+  /* ---------- avisos ---------- */
+
+  function aviso(icono, html, accion, fn) {
     const d = document.createElement('div');
-    d.className = 'notice';
-    const s = document.createElement('span');
-    s.innerHTML = html;
+    d.className = icono === 'lock' ? 'aviso fijo' : 'aviso';
+    d.innerHTML = `<span class="ico${icono === 'lock' ? ' gris' : ''}">${svg(icono)}</span><span class="txt">${html}</span>`;
     const b = document.createElement('button');
     b.className = 'btn f';
     b.tabIndex = -1;
-    b.textContent = action;
+    b.textContent = accion;
     b.addEventListener('click', fn);
-    d.appendChild(s);
     d.appendChild(b);
     return d;
   }
@@ -324,32 +472,42 @@
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.innerHTML = '';
+    const lista = [];
     if (st.update) {
-      box.appendChild(notice(`Hay una versión nueva de Umbral TV: <b>${esc(st.update.name)}</b>.`,
-        'Actualizar', startUpdate));
+      lista.push(aviso('flecha', `<b>Versión nueva ${esc(st.update.name)}:</b> lista para instalar.`, 'Actualizar', startUpdate));
     }
     if (!st.service) {
-      box.appendChild(notice('Para que Umbral TV aparezca al prender la tele, actívalo en <b>Accesibilidad</b>.',
+      lista.push(aviso('aviso', '<b>Umbral TV está desactivado:</b> actívalo en Accesibilidad para que aparezca al prender la tele.',
         'Activar', () => B.openAccessibility()));
     }
     if (st.home === false) {
-      box.appendChild(notice('Umbral TV no es el <b>inicio predeterminado</b>: al salir de una app puede aparecer el inicio antiguo.',
+      lista.push(aviso('aviso', '<b>Configuración de inicio pendiente:</b> evita que aparezca el inicio antiguo al salir.',
         'Arreglar', () => B.fixHome()));
     }
     if (st.pinDefault) {
-      box.appendChild(notice('Tu PIN todavía es <b>1234</b>.', 'Cambiar PIN', openPinChange));
+      lista.push(aviso('lock', '<b>PIN de seguridad: 1234</b>', 'Cambiar PIN', openPinChange));
+    }
+    for (let i = 0; i < lista.length; i += 2) {
+      const barra = document.createElement('div');
+      barra.className = 'avisos';
+      lista.slice(i, i + 2).forEach((a) => barra.appendChild(a));
+      box.appendChild(barra);
     }
     ensureFocus();
   }
 
   /* ---------- control desde el celular ---------- */
 
-  const AVANZADO = {
-    vinculado: ['ok', 'Control avanzado listo: flechas, números y teclado en todas las apps.'],
-    'sin-vincular': ['aviso', 'Para manejar Netflix, YouTube y las demás apps, toca “Vincular” en el celular.'],
+  const ADB_TXT = {
+    conectado: ['ok', 'Control de apps por depuración: activo. El celular maneja todas las apps.'],
+    permiso: ['aviso', 'Acepta en la tele «Permitir la depuración» (marca «Permitir siempre»).'],
+    conectando: ['', 'Control de apps por depuración: conectando…'],
+    'sin-depuracion': ['mal', 'Control de apps por depuración: la depuración por red está apagada en la tele.'],
+    error: ['mal', 'Control de apps por depuración: no se aceptó el permiso en la tele.'],
+  };
+  const GOOGLE_TXT = {
+    vinculado: ['ok', 'Control de Google vinculado: el celular maneja todas las apps.'],
     esperando: ['aviso', 'Escribe en el celular el código que aparece en la tele.'],
-    conectando: ['', 'Conectando con el control de la tele…'],
-    'no-disponible': ['', 'Esta tele no tiene el control remoto de Google: desde el celular se abren apps y se maneja el volumen y la reproducción.'],
   };
 
   function abrirRemoto() {
@@ -372,13 +530,20 @@
       const q = qrcode(0, 'M');
       q.addData(info.url);
       q.make();
-      caja.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace('fill="black"', 'fill="#0a0f2e"');
+      caja.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace('fill="black"', 'fill="#111827"');
       caja.dataset.url = info.url;
     }
     $('#remoto-url').textContent = info.url.split('#')[0];
+    const otras = info.otras || [];
+    $('#remoto-otras').hidden = !otras.length;
+    $('#remoto-otras').textContent = otras.length ? `Si no abre, prueba: ${otras.join(' · ')}` : '';
     const n = Number(info.conectados) || 0;
     const items = [n > 0 ? ['ok', n === 1 ? '1 celular conectado.' : `${n} celulares conectados.`] : ['', 'Ningún celular conectado todavía.']];
-    items.push(AVANZADO[info.avanzado] || AVANZADO.conectando);
+    if (info.adb && ADB_TXT[info.adb]) items.push(ADB_TXT[info.adb]);
+    if (GOOGLE_TXT[info.avanzado]) items.push(GOOGLE_TXT[info.avanzado]);
+    if (info.adb !== 'conectado' && info.avanzado !== 'vinculado') {
+      items.push(['aviso', 'Para manejar Netflix, YouTube y las demás apps: en el celular, Ajustes › Control de apps.']);
+    }
     $('#remoto-estado').innerHTML = items.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
   }
 
@@ -430,8 +595,8 @@
     $('#modal-text').textContent = STEPS[modal.step][1];
     renderDots($('#modal-dots'), modal.buf.length, modalTotal());
     const m = $('#modal-msg');
+    m.className = 'msg';
     m.textContent = '';
-    m.classList.remove('err');
   }
 
   function modalKey(k) {
@@ -470,6 +635,7 @@
       if (m.buf === m.next && yes(B.changePin(m.cur, m.next))) {
         closeModal();
         st = readState();
+        applyName();
         renderNotices();
         toast('PIN actualizado');
       } else {
@@ -486,6 +652,7 @@
     current = name;
     closeModal();
     cerrarRemoto();
+    document.body.classList.toggle('en-lock', name === 'lock');
     $('#lock').hidden = name !== 'lock';
     $('#home').hidden = name !== 'home';
     if (name === 'lock') {
@@ -494,7 +661,9 @@
       lockMessage();
       focus($('#lock-keypad [data-key="5"]'));
     } else {
+      renderRedondos();
       renderNotices();
+      renderHero();
       renderSystem();
       if (!appsLoaded) loadApps();
       if (!inputsLoaded) loadInputs();
@@ -509,15 +678,19 @@
     renderClima();
     if (st.locked) {
       if (current !== 'lock') show('lock');
+      else lockMessage();
     } else if (current !== 'home') {
       show('home');
     } else {
       renderNotices();
+      renderHero();
     }
   }
 
   function goTop() {
     $('#home-scroll').scrollTop = 0;
+    const c = $('#apps-carrusel');
+    if (c) c.scrollLeft = 0;
     focus($('#apps .f') || focusables()[0]);
   }
 
@@ -549,7 +722,22 @@
   function focus(el) {
     if (!el) return;
     el.focus({ preventScroll: true });
+    revealX(el);
     reveal(el);
+  }
+
+  /** En el carrusel de apps, corre la fila para que la app enfocada quede a la vista. */
+  function revealX(el) {
+    const c = el.closest('.carrusel');
+    if (!c) return;
+    const cr = c.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const margen = cr.width * 0.08;
+    let x = null;
+    if (r.left < cr.left + margen) x = c.scrollLeft - (cr.left + margen - r.left) - cr.width * 0.04;
+    else if (r.right > cr.right - margen) x = c.scrollLeft + (r.right - (cr.right - margen)) + cr.width * 0.04;
+    if (!el.previousElementSibling) x = 0;
+    if (x !== null) c.scrollTo({ left: Math.max(0, x), behavior: 'smooth' });
   }
 
   function reveal(el) {
@@ -557,15 +745,15 @@
     if (!sc.contains(el)) return;
     const s = sc.getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    const row = el.closest('.row');
+    const row = el.closest('.row, .hero, .bar, #notices');
     let top = r.top;
     if (row) {
       const rr = row.getBoundingClientRect();
-      if (r.top - rr.top < r.height * 1.6) top = rr.top;   // primera fila: que se vea el título
+      if (r.top - rr.top < r.height * 1.6) top = rr.top;   // que se vea el título de la fila
     }
-    const pad = s.height * 0.12;
+    const pad = s.height * 0.1;
     let y = null;
-    if (row && row === sc.querySelector('.row') && top === row.getBoundingClientRect().top) y = 0;
+    if (el.closest('.bar, #notices') || (row && row.id === 'hero')) y = 0;
     else if (top < s.top + pad) y = sc.scrollTop + (top - s.top - pad);
     else if (r.bottom > s.bottom - pad) y = sc.scrollTop + (r.bottom - s.bottom + pad);
     if (y !== null) sc.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
@@ -589,6 +777,8 @@
       } else {
         gap = dir === 'down' ? b.top - a.bottom : a.top - b.bottom;
         overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        // Entre filas solo cuentan los que se ven (el carrusel puede tener apps fuera de la pantalla)
+        if (b.right < 0 || b.left > window.innerWidth) continue;
         offset = Math.abs((b.left + b.right) - (a.left + a.right)) / 2;
       }
       if (gap < -2) continue;
@@ -634,6 +824,7 @@
     if (current !== 'home') return;
     closeModal();
     cerrarRemoto();
+    renderHero();
     goTop();
   }
 
@@ -706,6 +897,7 @@
     actividad() { despertar(); },
     afk() { if (!AFK.activo()) AFK.iniciar(B); },
     climaCambio() { renderClima(); },
+    continuarCambio() { if (current === 'home') renderHero(); },
   };
 
   if (MODO_PROTECTOR) {
@@ -730,44 +922,41 @@
     const s = {
       name: 'Usuario', locked: !q.has('menu') && !q.has('remoto'), pinLength: 4, pinDefault: true,
       service: !q.has('sin-servicio'), home: !q.has('sin-inicio'), afk: 5,
-      version: '0.3.0', update: q.has('actualizacion') ? { name: '0.3.1', notes: '' } : null,
+      version: '0.4.0', update: q.has('actualizacion') ? { name: '0.4.1', notes: '' } : null,
     };
     let pin = '1234';
     let token = 'k3J9xQ2mV8pL5tR1';
     const apps = [
-      ['com.mediatek.wwtv.tvcenter', 'TV'],
-      ['com.mediatek.wwtv.mediaplayer', 'MMP'],
-      ['com.google.android.youtube.tv', 'YouTube'],
-      ['com.google.android.videos', 'Google Play Películas'],
       ['com.crunchyroll.crunchyroid', 'Crunchyroll'],
-      ['com.wbd.stream', 'Max'],
-      ['com.netflix.ninja', 'Netflix'],
+      ['com.google.android.videos', 'Google Play Películas'],
       ['com.android.vending', 'Google Play Store'],
-    ].map(([pkg, label]) => ({ pkg, label, banner: true, tv: true }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'es'));
+      ['com.wbd.stream', 'Max'],
+      ['com.mediatek.wwtv.mediaplayer', 'MMP'],
+      ['com.netflix.ninja', 'Netflix'],
+      ['com.mediatek.wwtv.tvcenter', 'TV'],
+      ['com.google.android.youtube.tv', 'YouTube'],
+      ['com.spotify.tv.android', 'Spotify'],
+      ['com.disney.disneyplus', 'Disney+'],
+    ].map(([pkg, label]) => ({ pkg, label, banner: true, tv: true }));
     const inputs = [
-      { id: 'hdmi1', label: 'HDMI 1' }, { id: 'hdmi2', label: 'HDMI 2' },
-      { id: 'hdmi3', label: 'HDMI 3' }, { id: 'av', label: 'AV' },
+      { id: 'tv', label: 'TV' }, { id: 'hdmi1', label: 'HDMI 1' }, { id: 'hdmi2', label: 'HDMI 2' }, { id: 'pc', label: 'PC' },
     ];
     const hoy = new Date();
     const fecha = (n) => {
       const d = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + n);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
-    const codigo = Number(q.get('clima') || 1);
+    const codigo = Number(q.get('clima') || 0);
     const hora = hoy.getHours();
     const lluvioso = [51, 53, 55, 61, 63, 65, 80, 81, 82, 95].includes(codigo);
     const clima = {
       ciudad: 'Santiago',
       lluvia: lluvioso ? 'Lluvia hasta las 18:00 aprox.' : 'Sin lluvia en las próximas 12 horas',
-      actual: { temp: 24.6, codigo, dia: hora >= 7 && hora < 21 },
+      actual: { temp: 24.2, codigo, dia: q.has('noche') ? false : (q.has('dia') || (hora >= 7 && hora < 21)) },
       dias: [[codigo, 29, 13], [0, 31, 14], [2, 27, 12], [61, 19, 10], [3, 22, 11]]
         .map(([c, max, min], i) => ({ fecha: fecha(i), codigo: c, max, min })),
     };
-    const fotos = q.has('fotos') ? [
-      { url: 'prueba/foto-1.jpg', autor: 'Ana Pérez', licencia: 'CC BY-SA 4.0' },
-      { url: 'prueba/foto-2.jpg', autor: 'Juan Soto', licencia: 'CC BY 4.0' },
-    ] : [];
+    const fotos = [];
     return {
       state: () => JSON.stringify(s),
       tryPin: (p) => { if (p === pin) { s.locked = false; return 0; } return -1; },
@@ -783,6 +972,8 @@
       launch: (pkg) => { toast('Abriendo ' + (apps.find((a) => a.pkg === pkg) || {}).label); return true; },
       openInput: () => true,
       openSettings: () => toast('Abriría los ajustes del TV'),
+      openNetwork: () => toast('Abriría los ajustes de red'),
+      openSearch: () => { toast('Abriría la búsqueda'); return true; },
       openAccessibility: () => toast('Abriría Accesibilidad'),
       fixHome: () => window.umbral.homeHelp(),
       checkUpdate: () => { setTimeout(() => window.umbral.updateChecked(), 600); },
@@ -793,12 +984,51 @@
       },
       clima: () => (q.has('sin-clima') ? 'null' : JSON.stringify(clima)),
       fondos: () => JSON.stringify(fotos),
+      continuar: () => {
+        if (q.has('sin-continuar')) return 'null';
+        if (q.get('continuar') === 'app') return JSON.stringify({ fuente: 'app', pkg: 'com.netflix.ninja', app: 'Netflix', titulo: 'Netflix', subtitulo: '' });
+        return JSON.stringify({
+          fuente: 'sesion', pkg: 'com.crunchyroll.crunchyroid', app: 'Crunchyroll',
+          titulo: 'Serie de ejemplo', subtitulo: 'T2: Ep. 12', arte: arteDeEjemplo(),
+        });
+      },
+      reanudar: () => { toast('Volvería a lo que estabas viendo'); return true; },
       remoto: () => JSON.stringify({
         url: `http://192.168.1.45:8642/#t=${token}`,
+        otras: q.has('otras') ? ['http://192.168.49.1:8642'] : [],
         conectados: q.has('conectado') ? 1 : 0,
         avanzado: q.get('avanzado') || 'sin-vincular',
+        adb: q.get('adb') || 'apagado',
       }),
       nuevoToken: () => { token = Math.random().toString(36).slice(2, 18); },
     };
+  }
+
+  /** Imagen de ejemplo dibujada aquí mismo (para ver la tarjeta "Continuar viendo" sin la tele). */
+  function arteDeEjemplo() {
+    const c = document.createElement('canvas');
+    c.width = 960;
+    c.height = 540;
+    const g = c.getContext('2d');
+    const f = g.createLinearGradient(0, 0, 960, 540);
+    f.addColorStop(0, '#3b2a5e');
+    f.addColorStop(0.5, '#a1466b');
+    f.addColorStop(1, '#f39a4c');
+    g.fillStyle = f;
+    g.fillRect(0, 0, 960, 540);
+    g.fillStyle = 'rgba(255, 236, 200, .9)';
+    g.beginPath();
+    g.arc(640, 210, 90, 0, Math.PI * 2);
+    g.fill();
+    const capas = [['#5b2d5f', 330, 0.004], ['#3e2149', 380, 0.006], ['#241533', 440, 0.009]];
+    capas.forEach(([color, base, fr]) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.moveTo(0, 540);
+      for (let x = 0; x <= 960; x += 8) g.lineTo(x, base + Math.sin(x * fr + base) * 40 + Math.sin(x * fr * 2.7) * 18);
+      g.lineTo(960, 540);
+      g.fill();
+    });
+    return c.toDataURL('image/jpeg', 0.9);
   }
 })();

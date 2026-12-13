@@ -237,7 +237,15 @@ public class MainActivity extends Activity {
     }
 
     void openSystemScreen(String action) {
-        start(new Intent(action));
+        if (!start(new Intent(action)) && !Settings.ACTION_SETTINGS.equals(action)) {
+            start(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    /** Búsqueda de la tele: la del Asistente, o la búsqueda global de Android. */
+    boolean openSearch() {
+        return start(new Intent(Intent.ACTION_ASSIST))
+                || start(new Intent(android.app.SearchManager.INTENT_ACTION_GLOBAL_SEARCH));
     }
 
     /**

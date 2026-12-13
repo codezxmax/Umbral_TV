@@ -52,7 +52,7 @@ final class Certificado {
     }
 
     /** Carga la llave guardada en la carpeta, o crea una nueva si no hay. */
-    static Certificado cargarOCrear(File carpeta, String nombre) throws GeneralSecurityException, IOException {
+    static synchronized Certificado cargarOCrear(File carpeta, String nombre) throws GeneralSecurityException, IOException {
         File fLlave = new File(carpeta, "control-tv.llave");
         File fCert = new File(carpeta, "control-tv.cert");
         if (fLlave.isFile() && fCert.isFile()) {

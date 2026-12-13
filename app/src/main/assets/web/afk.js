@@ -511,5 +511,5 @@ window.UmbralAfk = (() => {
     $('#afk-frase').classList.remove('visible');
   }
 
-  return { iniciar, detener, activo: () => activo, icono, texto, grados };
+  return { iniciar, detener, activo: () => activo, icono, texto, grados, tipo };
 })();

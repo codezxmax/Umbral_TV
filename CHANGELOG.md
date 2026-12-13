@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.4.0
+
+- Diseño nuevo del menú y del PIN: avatar ilustrado, clima a color, barra de avisos, apps en un carrusel con foco naranjo, entradas en botones y teclas cuadradas.
+- **Continuar viendo**: el menú muestra lo último que viste (título e imagen) con un botón para seguir. Si la tele no lo permite, muestra la última app que usaste.
+- **Control de apps por depuración**: el celular ahora maneja Netflix, YouTube y cualquier app usando la depuración por red de la tele. Se activa en *Ajustes › Control de apps* del celular y la tele pregunta una sola vez.
+- Vincular con el control de Google está siempre disponible y avisa qué falló si no resulta.
+- El código QR usa la dirección de la red activa de la tele y muestra otras por si el celular no abre.
+- Botones nuevos arriba del menú: control desde el celular, red, búsqueda y ajustes.
+
 ## 0.3.0
 
 - Ahora se llama **Umbral TV**, con ícono nuevo en la app, el banner y la lista de apps de la tele.

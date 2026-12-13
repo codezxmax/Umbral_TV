@@ -112,6 +112,9 @@ rem Modo AFK como protector de pantalla de la tele (se cambia en Preferencias de
 "%ADB%" -s %DEV% shell settings put secure screensaver_enabled 1 >nul 2>nul
 "%ADB%" -s %DEV% shell settings put secure screensaver_activate_on_sleep 1 >nul 2>nul
 
+rem "Continuar viendo": permite a Umbral TV ver que se esta reproduciendo (titulo e imagen)
+"%ADB%" -s %DEV% shell cmd notification allow_listener %PKG%/%PKG%.Reproduccion >nul 2>nul
+
 rem ---------- Umbral TV como inicio de la tele ----------
 rem set-home-activity sirve hasta Android 9; desde Android 10 el inicio se elige con "role".
 "%ADB%" -s %DEV% shell cmd package set-home-activity %PKG%/.MainActivity >nul 2>nul
@@ -152,6 +155,8 @@ echo.
 echo Listo: Umbral TV quedo instalado y abierto en la tele.
 echo Si es la primera vez, el PIN es 1234. Cambialo en Sistema ^> Cambiar PIN.
 echo Control desde el celular: en Sistema ^> Control remoto escanea el codigo QR.
+echo Para manejar todas las apps desde el celular: en el celular, Ajustes ^> Control de apps ^> Activar,
+echo y en la tele acepta "Permitir la depuracion" marcando "Permitir siempre".
 echo Umbral TV se actualiza solo: revisa cada 2 minutos si hay una version nueva.
 pause
 exit /b 0

@@ -37,6 +37,10 @@ final class ControlTV {
 
         /** App que tiene el teclado de la tele (la tele lo avisa al enfocar un campo de texto). */
         void app(String paquete);
+
+        /** Resultado de pedir el código: true si la tele ya lo muestra; si no, por qué. */
+        default void vinculacion(boolean ok, String detalle) {
+        }
     }
 
     /** PING | KEY | IME | POWER | VOLUME | APP_LINK */
@@ -55,6 +59,7 @@ final class ControlTV {
 
     private volatile boolean vivo;
     private volatile Estado estado = Estado.CONECTANDO;
+    private volatile String detalle = "";
     private Thread hilo;
     private Thread hiloVinculacion;
     private Certificado cert;
@@ -111,6 +116,11 @@ final class ControlTV {
         return estado;
     }
 
+    /** Lo último que salió mal, para mostrarlo en el celular. Vacío si todo va bien. */
+    String detalle() {
+        return detalle;
+    }
+
     boolean conectado() {
         return estado == Estado.CONECTADO && control != null;
     }
@@ -158,6 +168,7 @@ final class ControlTV {
 
     private void bucle() {
         long pausa = 2000;
+        int fallas = 0;
         while (vivo) {
             if (estado == Estado.ESPERANDO_CODIGO) {
                 dormir(1000);
@@ -168,26 +179,37 @@ final class ControlTV {
                 preparar();
                 r = conectarControl();
             } catch (GeneralSecurityException | IOException | RuntimeException e) {
+                detalle = "No se pudo preparar la conexión: " + e;
                 r = Resultado.CORTADO;
             }
             if (!vivo) break;
             if (estado == Estado.ESPERANDO_CODIGO) continue;
             switch (r) {
                 case RECHAZADO:
+                    fallas = 0;
                     cambiar(Estado.SIN_VINCULAR);
                     pausa = 2000;
                     dormir(10 * 60 * 1000L);   // se despierta antes al terminar de vincular
                     break;
                 case SIN_SERVICIO:
+                    fallas = 0;
                     cambiar(Estado.NO_DISPONIBLE);
                     dormir(60 * 1000L);
                     break;
                 case CORTADO_TRAS_CONECTAR:
+                    fallas = 0;
                     cambiar(Estado.CONECTANDO);
                     pausa = 1000;
                     dormir(pausa);
                     break;
                 default:
+                    // Si nunca se vinculó y la tele corta una y otra vez, lo más probable es que pida vincular.
+                    if (++fallas >= 3 && !vinculadaAntes()) {
+                        fallas = 0;
+                        cambiar(Estado.SIN_VINCULAR);
+                        dormir(10 * 60 * 1000L);
+                        break;
+                    }
                     if (estado != Estado.SIN_VINCULAR && estado != Estado.NO_DISPONIBLE) cambiar(Estado.CONECTANDO);
                     dormir(pausa);
                     pausa = Math.min(pausa * 2, 30000);
@@ -201,7 +223,10 @@ final class ControlTV {
         for (String host : hosts.get()) {
             if (!vivo || estado == Estado.ESPERANDO_CODIGO) return Resultado.CORTADO;
             Socket plano = conectar(host, puertoControl);
-            if (plano == null) continue;
+            if (plano == null) {
+                detalle = "Nadie responde en " + host + ":" + puertoControl + ".";
+                continue;
+            }
             respondio = true;
             SSLSocket s = null;
             try {
@@ -211,14 +236,18 @@ final class ControlTV {
                 s.startHandshake();
                 if (!servidorConocido(s)) {
                     cerrar(s);
+                    detalle = "La tele cambió su certificado: hay que vincular de nuevo.";
                     return Resultado.RECHAZADO;
                 }
                 return atender(s);
             } catch (SSLException e) {
                 cerrar(s != null ? s : plano);
+                detalle = "La tele no reconoce a Umbral TV (" + e.getMessage() + ").";
                 return Resultado.RECHAZADO;      // la tele no conoce este certificado: falta vincular
             } catch (IOException e) {
                 cerrar(s != null ? s : plano);
+                detalle = "Se cortó la conexión con " + host + ":" + puertoControl + " (" + e.getMessage() + ").";
+                if (!vinculadaAntes()) return Resultado.RECHAZADO;
             }
         }
         return respondio ? Resultado.CORTADO : Resultado.SIN_SERVICIO;
@@ -245,12 +274,18 @@ final class ControlTV {
                 llego = true;
                 manejar(m);
             }
-            return conectado() ? Resultado.CORTADO_TRAS_CONECTAR : Resultado.CORTADO;
+            if (conectado()) return Resultado.CORTADO_TRAS_CONECTAR;
+            detalle = "La tele cerró la conexión sin responder.";
+            // Sin ningún mensaje y sin haberse vinculado nunca: la tele rechazó el certificado.
+            return llego || vinculadaAntes() ? Resultado.CORTADO : Resultado.RECHAZADO;
         } catch (SSLException e) {
             // Con TLS 1.3 el rechazo del certificado llega recién al leer.
+            if (!conectado() && !llego) detalle = "La tele no reconoce a Umbral TV (" + e.getMessage() + ").";
             return conectado() || llego ? Resultado.CORTADO_TRAS_CONECTAR : Resultado.RECHAZADO;
         } catch (IOException e) {
-            return conectado() ? Resultado.CORTADO_TRAS_CONECTAR : Resultado.CORTADO;
+            if (conectado()) return Resultado.CORTADO_TRAS_CONECTAR;
+            detalle = "Se cortó la conexión de control (" + e.getMessage() + ").";
+            return llego || vinculadaAntes() ? Resultado.CORTADO : Resultado.RECHAZADO;
         } finally {
             synchronized (salida) {
                 control = null;
@@ -290,6 +325,8 @@ final class ControlTV {
             if (!tieneImeContador) imeContador = (int) Proto.numero(sub, 1, 0);
             if (!tieneCampoContador) campoContador = (int) Proto.numero(sub, 2, 0);
         } else if (Proto.tiene(m, 40)) {                              // remote_start: lista para recibir
+            marcarVinculada();
+            detalle = "";
             cambiar(Estado.CONECTADO);
         }
     }
@@ -316,14 +353,19 @@ final class ControlTV {
         vinculando = null;
         try {
             preparar();
-        } catch (GeneralSecurityException | IOException e) {
+        } catch (GeneralSecurityException | IOException | RuntimeException e) {
+            detalle = "No se pudo crear el certificado de Umbral TV: " + e;
             cambiar(Estado.SIN_VINCULAR);
+            avisarVinculacion(false, detalle);
             return;
         }
         boolean respondio = false;
         for (String host : hosts.get()) {
             Socket plano = conectar(host, puertoVincular);
-            if (plano == null) continue;
+            if (plano == null) {
+                detalle = "Nadie responde en " + host + ":" + puertoVincular + ".";
+                continue;
+            }
             respondio = true;
             SSLSocket s = null;
             try {
@@ -341,13 +383,18 @@ final class ControlTV {
                 Proto.enviar(out, externo(30, Proto.nuevo().mensaje(1, hex6).numero(2, 1)));
                 esperar(in, 31);
                 vinculando = s;
+                detalle = "";
                 cambiar(Estado.ESPERANDO_CODIGO);   // la tele ya muestra el código
+                avisarVinculacion(true, "");
                 return;
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 cerrar(s != null ? s : plano);
+                detalle = "La tele no mostró el código (" + host + ":" + puertoVincular + ": " + e.getMessage() + ").";
             }
         }
         cambiar(respondio ? Estado.SIN_VINCULAR : Estado.NO_DISPONIBLE);
+        avisarVinculacion(false, respondio ? detalle
+                : "Esta tele no tiene el servicio de control remoto de Google (" + detalle + ")");
     }
 
     /**
@@ -445,6 +492,19 @@ final class ControlTV {
         if (f.isFile() && !f.delete()) f.deleteOnExit();
     }
 
+    /** true si alguna vez la tele aceptó la conexión de control (se vinculó bien). */
+    private boolean vinculadaAntes() {
+        return new File(carpeta, "control-tv.ok").isFile();
+    }
+
+    private void marcarVinculada() {
+        try {
+            if (!vinculadaAntes()) Certificado.escribir(new File(carpeta, "control-tv.ok"), new byte[]{'1'});
+        } catch (IOException ignorado) {
+            // solo afecta cómo se interpreta un corte
+        }
+    }
+
     /* ---------- utilidades ---------- */
 
     private void cambiar(Estado e) {
@@ -454,6 +514,14 @@ final class ControlTV {
             oyente.estado(e);
         } catch (RuntimeException ignorado) {
             // un oyente con problemas no corta la conexión
+        }
+    }
+
+    private void avisarVinculacion(boolean ok, String texto) {
+        try {
+            oyente.vinculacion(ok, texto);
+        } catch (RuntimeException ignorado) {
+            // ídem
         }
     }
 

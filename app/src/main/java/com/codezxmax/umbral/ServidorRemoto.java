@@ -232,7 +232,7 @@ final class ServidorRemoto {
     static String manifiesto(String t) {
         return "{\"name\":\"Umbral TV · Control\",\"short_name\":\"Umbral TV\",\"lang\":\"es\","
                 + "\"id\":\"/\",\"start_url\":\"/#t=" + t + "\",\"scope\":\"/\",\"display\":\"standalone\","
-                + "\"orientation\":\"portrait\",\"background_color\":\"#070a1d\",\"theme_color\":\"#0b1036\","
+                + "\"orientation\":\"portrait\",\"background_color\":\"#0d1220\",\"theme_color\":\"#0d1220\","
                 + "\"icons\":[{\"src\":\"/icono-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
                 + "{\"src\":\"/icono-512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\"}]}";
     }

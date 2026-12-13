@@ -134,9 +134,9 @@
     if (estado.bloqueado) partes.push('tele bloqueada');
     else if (estado.appNombre) partes.push(`en la tele: ${estado.appNombre}`);
     linea(partes.join(' · '), 'ok');
-    $('#aviso-vincular').hidden = !(estado.avanzado === 'sin-vincular' || estado.avanzado === 'esperando');
+    $('#aviso-vincular').hidden = !!estado.manejaApps || estado.bloqueado;
     $('#version').textContent = estado.version ? `Umbral TV ${estado.version}` : '';
-    pintarVinculo();
+    pintarControlApps();
   }
 
   /* ---------- pestañas ---------- */
@@ -446,25 +446,81 @@
 
   /* ---------- ajustes ---------- */
 
-  const VINCULO = {
-    vinculado: ['ok', 'Vinculado', 'Las flechas, los números y el teclado funcionan en todas las apps.'],
-    'sin-vincular': ['', 'Sin vincular', 'Vincula una vez para manejar Netflix, YouTube y las demás apps con flechas, números y teclado.'],
-    esperando: ['', 'Escribe el código', 'En la tele apareció un código de 6 caracteres. Escríbelo aquí.'],
-    conectando: ['', 'Conectando…', 'Umbral TV se está conectando con el control remoto de la tele.'],
-    'no-disponible': ['', 'No disponible', 'Esta tele no tiene el control remoto de Google. Igual puedes abrir apps, manejar volumen y reproducción, y moverte por Umbral TV.'],
+  /* Control de apps: por depuración (ADB de la propia tele) o vinculando el control remoto de Google. */
+
+  const ADB = {
+    apagado: ['gris', 'Apagado', 'Usa la depuración por red de la tele, la misma que usa instalar.bat. La tele pregunta una sola vez.'],
+    conectando: ['', 'Conectando…', 'Umbral TV se está conectando con la depuración de la tele.'],
+    permiso: ['', 'Falta aceptar en la tele', ''],
+    conectado: ['ok', 'Activo', 'Las flechas, los números y el teclado funcionan en todas las apps.'],
+    'sin-depuracion': ['mal', 'La depuración por red está apagada', ''],
+    error: ['mal', 'No se aceptó en la tele', 'La tele no recibió el permiso. Toca Reintentar y acepta el aviso con el control de la tele.'],
   };
 
-  function pintarVinculo() {
-    const [clase, titulo, texto] = VINCULO[estado.avanzado] || VINCULO.conectando;
-    const el = $('#vinculo');
-    const firma = estado.avanzado;
+  const GOOGLE = {
+    vinculado: ['ok', 'Vinculado', 'Las flechas, los números y el teclado funcionan en todas las apps.'],
+    'sin-vincular': ['gris', 'Sin vincular', 'La tele muestra un código de 6 caracteres y lo escribes aquí.'],
+    esperando: ['', 'Escribe el código', 'En la tele apareció un código de 6 caracteres. Escríbelo aquí.'],
+    conectando: ['', 'Conectando…', 'Si se queda así, toca Vincular.'],
+    'no-disponible': ['mal', 'No disponible', 'Esta tele no parece tener el control remoto de Google. Usa la opción por depuración.'],
+  };
+
+  function pintarControlApps() {
+    pintarAdb();
+    pintarGoogle();
+    const d = [
+      `Tele: ${location.host || 'simulada'} · Umbral TV ${estado.version || ''}`,
+      `Depuración: ${estado.adb || '-'}${estado.adbDetalle ? ` (${estado.adbDetalle})` : ''}`,
+      `Google: ${estado.avanzado || '-'}${estado.avanzadoDetalle ? ` (${estado.avanzadoDetalle})` : ''}`,
+      `Celulares conectados: ${estado.conectados || 0}`,
+    ].join('\n');
+    $('#detalle').textContent = d;
+  }
+
+  function pintarAdb() {
+    const el = $('#metodo-adb');
+    const firma = `${estado.adb}`;
     if (el.dataset.firma === firma) return;
     el.dataset.firma = firma;
-    let html = `<div class="estado-v ${clase}">${titulo}</div><div class="texto-v">${texto}</div>`;
-    if (firma === 'sin-vincular') html += '<button class="b primario" id="vincular">Vincular</button>';
-    if (firma === 'esperando') {
+    const [clase, titulo, texto] = ADB[estado.adb] || ADB.apagado;
+    let html = '<h4>Por depuración <small>RECOMENDADO</small></h4>' +
+      `<div class="estado-v ${clase}">${titulo}</div>`;
+    if (texto) html += `<div class="texto-v">${texto}</div>`;
+    if (estado.adb === 'permiso') {
+      html += '<div class="pide">La tele está preguntando <b>«¿Permitir la depuración?»</b>. Marca <b>«Permitir siempre»</b> y acepta con el control de la tele.</div>';
+    }
+    if (estado.adb === 'sin-depuracion') {
+      html += '<ol class="pasos"><li>En la tele: <b>Configuración › Preferencias del dispositivo › Información</b>, presiona OK 7 veces sobre <b>Compilación</b>.</li>' +
+        '<li>En <b>Opciones para desarrolladores</b> activa <b>Depuración por USB</b> y, si aparece, <b>Depuración de red</b>.</li>' +
+        '<li>Toca <b>Reintentar</b>.</li></ol>';
+    }
+    if (estado.adb === 'apagado' || !estado.adb) {
+      html += '<button class="b primario" data-adb="activar">Activar</button>';
+    } else if (estado.adb === 'sin-depuracion' || estado.adb === 'error') {
+      html += '<div class="dos"><button class="b primario" data-adb="activar">Reintentar</button><button class="b" data-adb="desactivar">Desactivar</button></div>';
+    } else {
+      html += '<button class="b" data-adb="desactivar">Desactivar</button>';
+    }
+    el.innerHTML = html;
+    $$('[data-adb]', el).forEach((b) => b.addEventListener('click', () => {
+      vibrar();
+      enviar({ t: `adb-${b.dataset.adb}` });
+    }));
+  }
+
+  function pintarGoogle() {
+    const el = $('#metodo-google');
+    const firma = `${estado.avanzado}`;
+    if (el.dataset.firma === firma) return;
+    el.dataset.firma = firma;
+    const [clase, titulo, texto] = GOOGLE[estado.avanzado] || GOOGLE.conectando;
+    let html = `<h4>Vinculando la tele</h4><div class="estado-v ${clase}">${titulo}</div>`;
+    if (texto) html += `<div class="texto-v">${texto}</div>`;
+    if (estado.avanzado === 'esperando') {
       html += '<input id="codigo" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="A1B2C3">' +
         '<button class="b primario" id="confirmar">Confirmar</button><button class="b" id="vincular">Pedir otro código</button>';
+    } else if (estado.avanzado !== 'vinculado') {
+      html += '<button class="b" id="vincular">Vincular</button>';
     }
     el.innerHTML = html;
     const v = $('#vincular');
@@ -477,6 +533,12 @@
       setTimeout(() => $('#codigo').focus(), 50);
     }
   }
+
+  $('#ver-detalle').addEventListener('click', () => {
+    const d = $('#detalle');
+    d.hidden = !d.hidden;
+    $('#ver-detalle').textContent = d.hidden ? 'Ver detalles técnicos' : 'Ocultar detalles';
+  });
 
   function pintarAjustes() {
     const c = ajustes.ciudad ? `${ajustes.ciudad}${ajustes.ciudadAuto ? ' (según la zona horaria de la tele)' : ''}` : 'sin elegir';
@@ -541,6 +603,11 @@
       send(texto) {
         const m = JSON.parse(texto);
         if (m.t === 'vincular') setTimeout(() => this.emitir({ t: 'estado', ...est, avanzado: 'esperando' }), 400);
+        if (m.t === 'adb-activar') {
+          setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'permiso' }), 300);
+          setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'conectado', manejaApps: true }), 1500);
+        }
+        if (m.t === 'adb-desactivar') this.emitir({ t: 'estado', ...est, adb: 'apagado' });
         if (m.t === 'codigo') setTimeout(() => this.emitir({ t: 'aviso', v: '¡Listo! El control avanzado quedó vinculado.' }), 300);
         if (m.t === 'ciudad-buscar') {
           setTimeout(() => this.emitir({ t: 'ciudades', lista: [
@@ -552,9 +619,10 @@
       emitir(m) { if (this.onmessage) this.onmessage({ data: JSON.stringify(m) }); },
     };
     const est = {
-      nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'vinculado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.3.0', conectados: 1,
+      nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.4.0', conectados: 1,
     };
+    est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {
       s.readyState = 1;
       s.onopen();

@@ -123,6 +123,15 @@ final class Store {
         prefs(c).edit().putInt("afk", Math.max(0, Math.min(120, minutos))).apply();
     }
 
+    /** El control de apps por depuración (ADB) está activado desde el celular. */
+    static boolean adbActivo(Context c) {
+        return prefs(c).getBoolean("adb", false);
+    }
+
+    static void setAdbActivo(Context c, boolean activo) {
+        prefs(c).edit().putBoolean("adb", activo).apply();
+    }
+
     /** Código secreto del QR del control remoto. Se crea la primera vez. */
     static synchronized String tokenRemoto(Context c) {
         String t = prefs(c).getString("remoto", null);

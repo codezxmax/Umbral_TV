@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0b1036">
+<meta name="theme-color" content="#0d1220">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -30,7 +30,7 @@
   <!-- Control -->
   <section class="panel activo" id="p-control">
     <button class="aviso-vincular" id="aviso-vincular" data-ir="ajustes" hidden>
-      Para usar flechas y teclado en Netflix, YouTube y las demás apps, <b>vincula el control avanzado</b>.
+      Para usar flechas y teclado en Netflix, YouTube y las demás apps, <b>activa el control de apps</b>.
     </button>
 
     <div class="modo">
@@ -124,8 +124,14 @@
 
   <!-- Ajustes -->
   <section class="panel" id="p-ajustes">
-    <h2>Control avanzado</h2>
-    <div class="tarjeta" id="vinculo"></div>
+    <h2>Control de apps</h2>
+    <div class="tarjeta">
+      <p class="texto-v">Para mover las flechas y escribir dentro de Netflix, YouTube y las demás apps, activa una de estas dos opciones. Con una basta.</p>
+      <div class="metodo" id="metodo-adb"></div>
+      <div class="metodo" id="metodo-google"></div>
+      <button class="enlace-mini" id="ver-detalle">Ver detalles técnicos</button>
+      <pre class="detalle" id="detalle" hidden></pre>
+    </div>
 
     <h2>Clima</h2>
     <div class="tarjeta">

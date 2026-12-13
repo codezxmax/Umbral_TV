@@ -81,6 +81,29 @@ public final class Bridge {
     }
 
     @JavascriptInterface
+    public void openNetwork() {
+        if (!Store.isLocked(activity)) activity.openSystemScreen(Settings.ACTION_WIFI_SETTINGS);
+    }
+
+    /** Búsqueda de Android TV (la del Asistente); si no hay, los ajustes de búsqueda no existen y no pasa nada. */
+    @JavascriptInterface
+    public boolean openSearch() {
+        return !Store.isLocked(activity) && activity.openSearch();
+    }
+
+    /** Tarjeta "Continuar viendo": lo último que se reprodujo o la última app, o "null". */
+    @JavascriptInterface
+    public String continuar() {
+        return Store.isLocked(activity) ? "null" : Continuar.json(activity);
+    }
+
+    /** Botón "Reproducir" de la tarjeta. */
+    @JavascriptInterface
+    public boolean reanudar(String pkg) {
+        return !Store.isLocked(activity) && Continuar.reanudar(activity, pkg);
+    }
+
+    @JavascriptInterface
     public void openAccessibility() {
         if (!Store.isLocked(activity)) activity.openSystemScreen(Settings.ACTION_ACCESSIBILITY_SETTINGS);
     }
