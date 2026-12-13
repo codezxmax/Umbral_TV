@@ -3,6 +3,7 @@ package com.codezxmax.umbral;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.role.RoleManager;
+import android.bluetooth.BluetoothAdapter;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -10,6 +11,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.media.tv.TvContract;
 import android.net.Uri;
 import android.os.Build;
@@ -50,12 +52,17 @@ public class MainActivity extends Activity {
 
     /** true mientras Umbral está en primer plano. */
     static volatile boolean visible;
+    /** true mientras el panel de configuración muestra el teclado (lo escrito en el celular va ahí). */
+    static volatile boolean tecladoPanel;
     private static final int PEDIR_INICIO = 7;
+    private static final int PEDIR_PERMISOS = 8;
 
     private static WeakReference<MainActivity> actual = new WeakReference<>(null);
 
     private WebView web;
     private boolean ready;
+    /** En el panel: Android puso una ventana suya encima (permisos, Bluetooth, desinstalar) y se vuelve al panel. */
+    private volatile boolean esperandoVentana;
 
     /** Ejecuta código en la página si Umbral TV está en pantalla. Se puede llamar desde cualquier hilo. */
     static void ejecutar(String codigo) {
@@ -85,7 +92,7 @@ public class MainActivity extends Activity {
     private void intentarActualizar() {
         if (Updater.pending(this) == null) return;
         Updater.autoInstalar(this);   // sin preguntar, si esta tele lo permite
-        if (!visible || Store.isLocked(this) || Updater.sinVentana(this) || !Updater.autoPermitida(this)) return;
+        if (!visible || esPanel() || Store.isLocked(this) || Updater.sinVentana(this) || !Updater.autoPermitida(this)) return;
         // Ventana de Android (una vez por versión; si se cancela, queda el botón del menú).
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) return;
         Updater.marcarAuto(this);
@@ -97,9 +104,18 @@ public class MainActivity extends Activity {
         @Override
         public void onReceive(Context c, Intent i) {
             Store.lock(c);
+            if (esPanel()) {
+                finish();
+                return;
+            }
             js("umbral.sync()");
         }
     };
+
+    /** PanelActivity la cambia: la configuración encima de lo que se esté viendo. */
+    boolean esPanel() {
+        return false;
+    }
 
     private final BroadcastReceiver packages = new BroadcastReceiver() {
         @Override
@@ -114,7 +130,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         actual = new WeakReference<>(this);
         Store.init(this);
-        getWindow().getDecorView().setBackgroundColor(BACKGROUND);
+        getWindow().getDecorView().setBackgroundColor(esPanel() ? Color.TRANSPARENT : BACKGROUND);
         createWebView();
 
         register(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
@@ -131,7 +147,7 @@ public class MainActivity extends Activity {
             WebView.setWebContentsDebuggingEnabled(true);   // chrome://inspect desde el PC
         }
         web = new WebView(this);
-        web.setBackgroundColor(BACKGROUND);
+        web.setBackgroundColor(esPanel() ? Color.TRANSPARENT : BACKGROUND);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -150,7 +166,7 @@ public class MainActivity extends Activity {
         setContentView(web);
         web.requestFocus();
         ready = false;
-        web.loadUrl("https://" + HOST + "/index.html");
+        web.loadUrl("https://" + HOST + "/index.html" + (esPanel() ? "?panel" : ""));
     }
 
     private void register(BroadcastReceiver r, IntentFilter f) {
@@ -162,6 +178,10 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (esPanel()) {
+            js("umbral.ajustes(" + JSONObject.quote(pantallaPanel()) + ")");
+            return;
+        }
         boolean homeKey = intent.getBooleanExtra(EXTRA_HOME, false)
                 || (Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME));
         js("umbral.sync()");
@@ -171,7 +191,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        actual = new WeakReference<>(this);
         visible = true;
+        esperandoVentana = false;
         js("umbral.sync()");
         intentarActualizar();
         Updater.check(this, false, () -> runOnUiThread(() -> {
@@ -183,7 +205,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         visible = false;
+        tecladoPanel = false;
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // La configuración encima de otra app no queda escondida: si se pasó a otra cosa, se cierra.
+        if (esPanel() && !esperandoVentana && !isFinishing()) finish();
     }
 
     @Override
@@ -298,6 +328,80 @@ public class MainActivity extends Activity {
         boolean started = Updater.install(this,
                 message -> js("umbral.updateFailed(" + JSONObject.quote(message) + ")"));
         return started ? "ok" : "ocupado";
+    }
+
+    /* ---------- configuración ---------- */
+
+    /** Pantalla con la que se pidió abrir el panel ("" = inicio de la configuración). */
+    String pantallaPanel() {
+        String p = getIntent() != null ? getIntent().getStringExtra(PanelActivity.EXTRA_PANTALLA) : null;
+        return p == null ? "" : p;
+    }
+
+    /** Bloquear desde el panel: en vez de lo que se veía aparece el inicio de sesión de Umbral. */
+    void mostrarBloqueo() {
+        runOnUiThread(() -> {
+            start(new Intent(this, MainActivity.class).putExtra(EXTRA_LOCK, true));
+            finish();
+        });
+    }
+
+    /** Atrás en el inicio de la configuración: si está encima de otra app, se cierra y vuelve a ella. */
+    void cerrarPanel() {
+        if (esPanel()) runOnUiThread(this::finish);
+    }
+
+    /** Pantallas de los ajustes de Android que la configuración de Umbral no reemplaza. */
+    boolean abrirAjusteAndroid(String cual) {
+        String c = cual == null ? "" : cual;
+        Intent i;
+        if (c.startsWith("app:")) {
+            i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.substring(4)));
+        } else {
+            String accion;
+            switch (c) {
+                case "wifi": accion = Settings.ACTION_WIFI_SETTINGS; break;
+                case "bt": accion = Settings.ACTION_BLUETOOTH_SETTINGS; break;
+                case "pantalla": accion = Settings.ACTION_DISPLAY_SETTINGS; break;
+                case "sonido": accion = Settings.ACTION_SOUND_SETTINGS; break;
+                case "fecha": accion = Settings.ACTION_DATE_SETTINGS; break;
+                case "ubicacion": accion = Settings.ACTION_LOCATION_SOURCE_SETTINGS; break;
+                case "apps": accion = Settings.ACTION_APPLICATION_SETTINGS; break;
+                case "almacenamiento": accion = Settings.ACTION_INTERNAL_STORAGE_SETTINGS; break;
+                default: accion = Settings.ACTION_SETTINGS; break;
+            }
+            i = new Intent(accion);
+        }
+        return start(i) || start(new Intent(Settings.ACTION_SETTINGS));
+    }
+
+    /** Android pregunta si se desinstala (ventana del sistema). */
+    boolean desinstalar(String pkg) {
+        if (pkg == null || pkg.isEmpty() || pkg.equals(getPackageName())) return false;
+        esperandoVentana = true;
+        return start(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)));
+    }
+
+    void pedirPermisos(String[] permisos) {
+        esperandoVentana = true;
+        runOnUiThread(() -> requestPermissions(permisos, PEDIR_PERMISOS));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permisos, int[] resultados) {
+        super.onRequestPermissionsResult(request, permisos, resultados);
+        if (request == PEDIR_PERMISOS) js("umbral.ajustesRefrescar()");
+    }
+
+    /** Desde Android 13 una app no puede prender el Bluetooth: se lo pide a Android con su ventana. */
+    void pedirEncenderBluetooth() {
+        esperandoVentana = true;
+        runOnUiThread(() -> {
+            if (!start(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))) {
+                esperandoVentana = false;
+                abrirAjusteAndroid("bt");
+            }
+        });
     }
 
     private boolean start(Intent i) {

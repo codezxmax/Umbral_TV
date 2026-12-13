@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.7.0
+
+- **Configuración propia de Umbral TV:** un panel a la derecha con Wi-Fi y red, Bluetooth, pantalla y sonido, apps, Umbral TV, control desde el celular y sistema. Se abre con el botón ⚙️ del menú, en *Sistema › Configuración* o desde el celular (*Ajustes › Configuración de la tele*). Si estás viendo algo, aparece encima y Atrás vuelve a lo que veías.
+- **Wi-Fi:** redes cercanas con su señal, prender y apagar, y conectar con la contraseña escrita en el teclado de la pantalla o en el celular, sin que quede en las sugerencias. En Android 11 o más nuevo, conectar desde Umbral TV necesita el control por depuración; si no está, se abre el Wi-Fi de Android.
+- **Bluetooth:** lo vinculado, buscar y vincular controles, audífonos y parlantes, y olvidarlos.
+- **Pantalla y sonido:** volumen, velocidad de la tele y tiempo del modo AFK desde la misma tele.
+- **Apps:** abrir, ver la información o desinstalar cualquier app.
+- **Sistema:** versión, buscar actualizaciones, fecha y hora, espacio libre y reiniciar la tele (con el control por depuración).
+- *Tu nombre* pasó a *Configuración › Umbral TV*.
+- `instalar.bat` da los permisos de ubicación y Bluetooth que Android pide para buscar redes y dispositivos.
+
 ## 0.6.0
 
 - **Actualizaciones sin confirmar:** apenas Umbral TV encuentra una versión nueva, se instala solo, aunque estés viendo otra app. En Android 12 o más nuevo lo hace el instalador de Android; en versiones anteriores, el control por depuración, si está activo. Si la tele no permite ninguno de los dos, sigue pidiendo confirmar en el menú.

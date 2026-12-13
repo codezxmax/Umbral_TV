@@ -179,7 +179,7 @@ final class Adb implements Closeable {
 
     /** Abre un servicio de adbd en esta conexión: "shell:" para comandos, "sync:" para copiar archivos. */
     void abrirServicio(String servicio) throws IOException {
-        mandar(OPEN, local, 0, (servicio + "\0").getBytes(StandardCharsets.US_ASCII));
+        mandar(OPEN, local, 0, (servicio + "\0").getBytes(StandardCharsets.UTF_8));   // un Wi-Fi puede llamarse "Muñoz"
         socket.setSoTimeout(8000);
         try {
             while (true) {
@@ -261,6 +261,27 @@ final class Adb implements Closeable {
             escribir(pedidoSync("QUIT", 0));
         } catch (IOException ignorado) {
             // el archivo ya quedó copiado
+        }
+    }
+
+    /**
+     * Para un servicio "shell:comando": espera hasta esperaMs a que el comando termine (adbd cierra el
+     * canal) y devuelve lo que imprimió. Si no alcanza a terminar, devuelve lo que lleva.
+     */
+    String esperarCierre(long esperaMs) {
+        long limite = System.currentTimeMillis() + esperaMs;
+        synchronized (salida) {
+            while (abierto) {
+                long falta = limite - System.currentTimeMillis();
+                if (falta <= 0) break;
+                try {
+                    salida.wait(falta);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            return salida.toString();
         }
     }
 

@@ -591,6 +591,11 @@
   $('#afk').addEventListener('change', () => enviar({ t: 'afk', min: Number($('#afk').value) }));
   $('#afk-ahora').addEventListener('click', () => { vibrar(); enviar({ t: 'afk-ahora' }); });
   $('#abrir-umbral').addEventListener('click', () => { vibrar(); enviar({ t: 'umbral' }); });
+  $('#ajustes-tele').addEventListener('click', () => {
+    vibrar();
+    enviar({ t: 'configuracion' });
+    aviso('Mira la tele: se abrió la configuración. Muévete con las flechas.');
+  });
   $('#bloquear').addEventListener('click', () => {
     if (confirm('¿Bloquear la tele? Para volver a usarla hay que escribir el PIN.')) enviar({ t: 'bloquear' });
   });
@@ -632,7 +637,7 @@
     };
     const est = {
       nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.6.0', conectados: 1,
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.7.0', conectados: 1,
     };
     est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {

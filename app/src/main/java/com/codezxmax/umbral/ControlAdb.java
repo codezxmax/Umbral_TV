@@ -196,6 +196,24 @@ final class ControlAdb {
     }
 
     /**
+     * Corre un comando en la shell de la tele, por una conexión aparte, y devuelve lo que imprimió.
+     * Para lo que una app no puede hacer sola (conectar el Wi-Fi, prender el Bluetooth, reiniciar).
+     */
+    String comando(String cmd, long esperaMs) throws IOException, GeneralSecurityException {
+        if (!puedeInstalar()) throw new IOException("el control por depuración no está conectado");
+        Certificado c = llaves.obtener();
+        try (Adb a = conectarSinAviso(c)) {
+            a.abrirServicio("shell:" + cmd);
+            return a.esperarCierre(esperaMs);
+        }
+    }
+
+    /** Entre comillas simples para la shell de la tele: nada de lo que venga adentro se interpreta. */
+    static String comillas(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    /**
      * "pm install" en segundo plano y sin hacer caso al corte: sigue aunque se cierre Umbral TV, que es quien
      * abrió esta shell y lo primero que Android cierra al instalar la versión nueva.
      */

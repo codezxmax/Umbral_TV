@@ -53,6 +53,7 @@ public final class Bridge {
     @JavascriptInterface
     public void lock() {
         Store.lock(activity);
+        if (activity.esPanel()) activity.mostrarBloqueo();   // encima de otra app: aparece el PIN de Umbral
     }
 
     @JavascriptInterface
@@ -156,5 +157,126 @@ public final class Bridge {
     @JavascriptInterface
     public String installUpdate() {
         return Store.isLocked(activity) ? "nada" : activity.installUpdate();
+    }
+
+    /* ---------- Configuración (panel de ajustes) ---------- */
+
+    private boolean libre() {
+        return !Store.isLocked(activity);
+    }
+
+    /** Resumen: Wi-Fi, Bluetooth, volumen, espacio, animaciones y datos de la tele. */
+    @JavascriptInterface
+    public String ajustes() {
+        return Ajustes.estado(activity);
+    }
+
+    /** Pantalla con la que se abrió el panel sobre otra app ("" = el inicio de la configuración). */
+    @JavascriptInterface
+    public String panel() {
+        return activity.pantallaPanel();
+    }
+
+    @JavascriptInterface
+    public void cerrarPanel() {
+        activity.cerrarPanel();
+    }
+
+    /** La página avisa si el teclado de la contraseña está en pantalla: lo que se escriba en el celular va ahí. */
+    @JavascriptInterface
+    public void tecladoActivo(boolean activo) {
+        MainActivity.tecladoPanel = activo;
+    }
+
+    @JavascriptInterface
+    public String wifiRedes() {
+        return libre() ? Ajustes.wifiRedes(activity) : "[]";
+    }
+
+    @JavascriptInterface
+    public String wifiBuscar() {
+        return libre() ? Ajustes.wifiBuscar(activity) : "no";
+    }
+
+    @JavascriptInterface
+    public String wifiConectar(String ssid, String seguridad, String clave) {
+        return libre() ? Ajustes.wifiConectar(activity, ssid, seguridad, clave) : "no";
+    }
+
+    @JavascriptInterface
+    public String wifiEncender(boolean on) {
+        return libre() ? Ajustes.wifiEncender(activity, on) : "no";
+    }
+
+    @JavascriptInterface
+    public String btBuscar(boolean on) {
+        return libre() ? Ajustes.btBuscar(activity, on) : "no";
+    }
+
+    @JavascriptInterface
+    public boolean btVincular(String mac) {
+        return libre() && Ajustes.btVincular(activity, mac);
+    }
+
+    @JavascriptInterface
+    public String btOlvidar(String mac) {
+        return libre() ? Ajustes.btOlvidar(activity, mac) : "no";
+    }
+
+    @JavascriptInterface
+    public String btEncender(boolean on) {
+        if (!libre()) return "no";
+        String r = Ajustes.btEncender(activity, on);
+        if ("dialogo".equals(r)) activity.pedirEncenderBluetooth();
+        return r;
+    }
+
+    /** cambio: 1 sube, -1 baja, 2 silencia o quita el silencio, 0 solo lee. */
+    @JavascriptInterface
+    public String volumen(int cambio) {
+        try {
+            return Ajustes.volumen(activity, libre() ? cambio : 0).toString();
+        } catch (JSONException e) {
+            return "{}";
+        }
+    }
+
+    /** Escala de las animaciones de toda la tele: "0", "0.5" o "1" (con el control por depuración). */
+    @JavascriptInterface
+    public boolean animaciones(String escala) {
+        Acciones a = Acciones.activa();
+        return libre() && a != null && a.cambiarAnimaciones(escala);
+    }
+
+    @JavascriptInterface
+    public void setAfk(int minutos) {
+        if (libre()) Store.setAfkMinutos(activity, minutos);
+    }
+
+    /** Abre una pantalla de los ajustes de Android: wifi, bt, pantalla, sonido, fecha, apps, app:paquete… */
+    @JavascriptInterface
+    public boolean ajusteAndroid(String cual) {
+        return libre() && activity.abrirAjusteAndroid(cual);
+    }
+
+    @JavascriptInterface
+    public boolean desinstalar(String pkg) {
+        return libre() && activity.desinstalar(pkg);
+    }
+
+    @JavascriptInterface
+    public boolean reiniciar() {
+        return libre() && Ajustes.reiniciar();
+    }
+
+    /** "ok", "depuracion" (se dan solos) o "dialogo" (Android pregunta). tipo: "wifi" o "bt". */
+    @JavascriptInterface
+    public String pedirPermisos(String tipo) {
+        return libre() ? Ajustes.pedirPermisos(activity, tipo) : "no";
+    }
+
+    @JavascriptInterface
+    public String activarUbicacion() {
+        return libre() ? Ajustes.activarUbicacion(activity) : "no";
     }
 }

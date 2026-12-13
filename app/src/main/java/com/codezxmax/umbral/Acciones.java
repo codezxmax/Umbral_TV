@@ -232,6 +232,11 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 borrar(s, m.optInt("n", 1));
                 break;
             case "listo":
+                if (MainActivity.visible && MainActivity.tecladoPanel) {
+                    // Contraseña del Wi-Fi: Enter conecta y no queda en el historial del teclado.
+                    MainActivity.ejecutar("umbral.textoListo()");
+                    break;
+                }
                 Perfiles.recordar(app, m.optString("v"));
                 tecla(s, "enter");
                 s.enviar(textos());
@@ -313,6 +318,9 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             case "umbral":
                 servicio.irAlInicio();
                 break;
+            case "configuracion":
+                servicio.abrirAjustes(m.optString("pantalla", ""));
+                break;
             default:
                 break;
         }
@@ -384,6 +392,11 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
 
     private void escribir(ServidorRemoto.Sesion s, String v) {
         if (v == null || v.isEmpty()) return;
+        if (MainActivity.visible && MainActivity.tecladoPanel) {
+            // La contraseña del Wi-Fi en la configuración de Umbral: va directo a su teclado.
+            MainActivity.ejecutar("umbral.texto(" + JSONObject.quote(v) + ")");
+            return;
+        }
         if (control.conectado()) {
             if (!control.texto(v)) aviso(s, "La tele no recibió el texto. Revisa que haya un campo para escribir.");
             return;
@@ -394,6 +407,10 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
 
     private void borrar(ServidorRemoto.Sesion s, int n) {
         int veces = Math.max(1, Math.min(300, n));
+        if (MainActivity.visible && MainActivity.tecladoPanel) {
+            MainActivity.ejecutar("umbral.borrar(" + veces + ")");
+            return;
+        }
         if (control.conectado()) {
             for (int i = 0; i < veces; i++) control.tecla(KeyEvent.KEYCODE_DEL);
             return;
@@ -543,6 +560,22 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     void instalarPorDepuracion(File apk, boolean abrirDespues) throws IOException, GeneralSecurityException {
         if (adb == null) throw new IOException("sin control por depuración");
         adb.instalar(apk, abrirDespues);
+    }
+
+    /** ¿Hay control por depuración conectado, para lo que una app no puede hacer sola? */
+    boolean depuracionLista() {
+        return adb != null && adb.puedeInstalar();
+    }
+
+    /** Comando en la shell de la tele (por una conexión aparte); devuelve lo que imprimió. */
+    String comandoDepuracion(String cmd, long esperaMs) throws IOException, GeneralSecurityException {
+        if (adb == null) throw new IOException("sin control por depuración");
+        return adb.comando(cmd, esperaMs);
+    }
+
+    /** Escala de las animaciones de la tele ("0", "0.5" o "1"), por la depuración. */
+    boolean cambiarAnimaciones(String escala) {
+        return adb != null && adb.conectado() && adb.animaciones(escala);
     }
 
     /** Avisa a los celulares conectados: Umbral TV se reinicia para actualizarse y el control vuelve solo. */

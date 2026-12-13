@@ -3,6 +3,9 @@
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
 
     <!-- El WebView no sale a la red (todo se sirve desde la app), pero lo necesita declarado. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -15,6 +18,21 @@
 
     <!-- Para que Android 12 o más nuevo instale las actualizaciones de Umbral sin preguntar. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+    <!-- Configuración: ver y conectar redes Wi-Fi. Android pide la ubicación para mostrar las redes cercanas. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Configuración: Bluetooth (controles, audífonos, parlantes). -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+
+    <!-- Configuración › Apps: desinstalar (Android pregunta antes). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!-- Para poder ver las apps instaladas y las entradas del TV (Android 11+). -->
     <queries>
@@ -68,6 +86,17 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Configuración encima de lo que se esté viendo (se abre desde el celular). -->
+        <activity
+            android:name=".PanelActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.codezxmax.umbral.panel"
+            android:theme="@style/UmbralPanel"
+            android:windowSoftInputMode="adjustNothing" />
 
         <service
             android:name=".UmbralService"

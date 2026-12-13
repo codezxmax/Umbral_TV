@@ -121,6 +121,12 @@ rem en Ajustes > Velocidad de la tele, o en Opciones para desarrolladores)
 rem "Continuar viendo": permite a Umbral TV ver que se esta reproduciendo (titulo e imagen)
 "%ADB%" -s %DEV% shell cmd notification allow_listener %PKG%/%PKG%.Reproduccion >nul 2>nul
 
+rem Configuracion de Umbral TV: ver las redes Wi-Fi cercanas y los dispositivos Bluetooth
+"%ADB%" -s %DEV% shell pm grant %PKG% android.permission.ACCESS_FINE_LOCATION >nul 2>nul
+"%ADB%" -s %DEV% shell pm grant %PKG% android.permission.ACCESS_COARSE_LOCATION >nul 2>nul
+"%ADB%" -s %DEV% shell pm grant %PKG% android.permission.BLUETOOTH_CONNECT >nul 2>nul
+"%ADB%" -s %DEV% shell pm grant %PKG% android.permission.BLUETOOTH_SCAN >nul 2>nul
+
 rem ---------- Umbral TV como inicio de la tele ----------
 rem set-home-activity sirve hasta Android 9; desde Android 10 el inicio se elige con "role".
 "%ADB%" -s %DEV% shell cmd package set-home-activity %PKG%/.MainActivity >nul 2>nul

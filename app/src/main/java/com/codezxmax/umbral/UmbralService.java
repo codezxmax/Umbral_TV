@@ -241,6 +241,33 @@ public class UmbralService extends AccessibilityService {
         handler.post(() -> show(currentExtra(), true));
     }
 
+    /**
+     * Configuración de Umbral TV: dentro del menú si Umbral está en pantalla; si no, encima de lo que se
+     * esté viendo (PanelActivity). pantalla: "", "wifi", "bt"…
+     */
+    void abrirAjustes(String pantalla) {
+        handler.post(() -> {
+            if (Store.isLocked(this)) {
+                show(MainActivity.EXTRA_LOCK, true);
+                return;
+            }
+            String p = pantalla == null ? "" : pantalla;
+            if (MainActivity.visible) {
+                MainActivity.ejecutar("umbral.ajustes(" + org.json.JSONObject.quote(p) + ")");
+                return;
+            }
+            Intent i = new Intent(this, PanelActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(PanelActivity.EXTRA_PANTALLA, p);
+            try {
+                startActivity(i);
+            } catch (RuntimeException ignored) {
+                // no se pudo abrir encima: queda el menú
+                show(currentExtra(), true);
+            }
+        });
+    }
+
     void mostrarBloqueo() {
         handler.post(() -> show(MainActivity.EXTRA_LOCK, true));
     }

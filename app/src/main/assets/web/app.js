@@ -8,6 +8,9 @@
  *   ?clima=61       código del clima simulado (61 = lluvia); ?sin-clima para no tener clima
  *   ?sin-servicio, ?sin-inicio, ?actualizacion   avisos del menú
  *   ?sin-continuar, ?continuar=app               tarjeta "Continuar viendo"
+ *   ?ajustes, ?ajustes=wifi                      configuración (wifi, bt, pantalla, apps, umbral, celular, sistema)
+ *   ?panel, ?panel=wifi                          la configuración encima de lo que se está viendo
+ *   ?sin-adb, ?sin-permiso                       configuración sin control por depuración o sin permisos
  */
 (() => {
   'use strict';
@@ -16,6 +19,7 @@
   const B = real ? window.Umbral : mockBridge();
   const Q = new URLSearchParams(location.search);
   const MODO_PROTECTOR = Q.has('afk');
+  const PANEL = Q.has('panel');   // la configuración sola, encima de lo que se está viendo
   const AFK = window.UmbralAfk;
 
   const $ = (s, r = document) => r.querySelector(s);
@@ -114,6 +118,7 @@
   let remoto = 0;            // intervalo que refresca la ventana del control remoto
   let toastTimer = 0;
   let ultimaTecla = Date.now();
+  let AJ = null;             // panel de configuración (ajustes.js)
 
   function readState() {
     return Object.assign(
@@ -260,9 +265,9 @@
     if (box.childElementCount) return;
     [
       ['celular', 'Control desde el celular', abrirRemoto],
-      ['wifi', 'Red', () => B.openNetwork && B.openNetwork()],
+      ['wifi', 'Wi-Fi', () => AJ.abrir('wifi')],
       ['buscar', 'Buscar', () => { if (!(B.openSearch && yes(B.openSearch()))) toast('Esta tele no tiene búsqueda'); }],
-      ['ajustes', 'Ajustes del TV', () => B.openSettings()],
+      ['ajustes', 'Configuración', () => AJ.abrir('')],
     ].forEach(([icono, nombre, fn]) => {
       const b = document.createElement('button');
       b.className = 'redondo f';
@@ -382,10 +387,10 @@
   function renderSystem() {
     const grid = $('#system');
     if (grid.childElementCount) return;
+    grid.appendChild(pildora('ajustes', 'Configuración', () => AJ.abrir('')));
     grid.appendChild(pildora('celular', 'Control remoto', abrirRemoto));
     grid.appendChild(pildora('afk', 'Modo AFK', () => AFK.iniciar(B)));
-    grid.appendChild(pildora('key', 'Cambiar PIN', openPinChange));
-    grid.appendChild(pildora('user', 'Tu nombre', () => B.editName()));
+    grid.appendChild(pildora('key', 'Cambiar PIN', openPinChange));   // tu nombre: en Configuración › Umbral TV
     grid.appendChild(pildora('lock', 'Bloquear', () => { B.lock(); sync(); }));
     grid.appendChild(pildora('update', 'Actualizar', () => {
       if (st.update) { startUpdate(); return; }
@@ -637,6 +642,7 @@
         st = readState();
         applyName();
         renderNotices();
+        if (AJ) AJ.refrescar();
         toast('PIN actualizado');
       } else {
         m.buf = ''; m.next = ''; m.step = 'new';
@@ -652,6 +658,7 @@
     current = name;
     closeModal();
     cerrarRemoto();
+    if (AJ) AJ.cerrar();
     document.body.classList.toggle('en-lock', name === 'lock');
     $('#lock').hidden = name !== 'lock';
     $('#home').hidden = name !== 'home';
@@ -675,6 +682,12 @@
     st = readState();
     applyName();
     tick();
+    if (PANEL) {
+      // Encima de otra app solo está la configuración: si la tele se bloqueó, se cierra.
+      if (st.locked) { if (tiene('cerrarPanel')) B.cerrarPanel(); return; }
+      if (AJ) AJ.refrescar();
+      return;
+    }
     renderClima();
     if (st.locked) {
       if (current !== 'lock') show('lock');
@@ -684,6 +697,7 @@
     } else {
       renderNotices();
       renderHero();
+      if (AJ) AJ.refrescar();
     }
   }
 
@@ -699,6 +713,7 @@
   function scope() {
     if (modal) return $('#modal');
     if (!$('#remoto').hidden) return $('#remoto');
+    if (AJ && AJ.abierto()) return AJ.elemento();
     return current === 'lock' ? $('#lock') : $('#home');
   }
 
@@ -709,6 +724,7 @@
   function defaultFocus() {
     if (modal) return $('#modal-keypad [data-key="5"]');
     if (!$('#remoto').hidden) return $('#remoto-cerrar');
+    if (AJ && AJ.abierto()) return AJ.focoInicial();
     if (current === 'lock') return $('#lock-keypad [data-key="5"]');
     return $('#apps .f') || focusables()[0];
   }
@@ -722,6 +738,7 @@
   function focus(el) {
     if (!el) return;
     el.focus({ preventScroll: true });
+    if (AJ && AJ.contiene(el)) { AJ.revelar(el); return; }
     revealX(el);
     reveal(el);
   }
@@ -794,6 +811,7 @@
 
   function typeDigit(d) {
     if (modal) modalKey(d);
+    else if (AJ && AJ.escribiendo()) AJ.texto(d);
     else if (current === 'lock') lockKey(d);
   }
 
@@ -815,6 +833,7 @@
       return;
     }
     if (!$('#remoto').hidden) { cerrarRemoto(); return; }
+    if (AJ && AJ.abierto()) { AJ.atras(); return; }
     if (current === 'lock') { lockKey('del'); return; }
     if (document.activeElement !== $('#apps .f')) goTop();
   }
@@ -824,6 +843,7 @@
     if (current !== 'home') return;
     closeModal();
     cerrarRemoto();
+    if (AJ) AJ.cerrar();
     renderHero();
     goTop();
   }
@@ -837,6 +857,12 @@
 
     const dir = ARROWS[e.key] || ARROW_CODES[e.keyCode];
     if (dir) { e.preventDefault(); move(dir); return; }
+
+    // Contraseña del Wi-Fi con un teclado de verdad (USB o Bluetooth)
+    if (AJ && AJ.escribiendo() && !modal && $('#remoto').hidden) {
+      if (e.key === 'Backspace' || e.keyCode === 8) { e.preventDefault(); AJ.borrar(1); return; }
+      if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); AJ.texto(e.key); return; }
+    }
 
     if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 23) {
       e.preventDefault();
@@ -861,7 +887,7 @@
   /** Tras unos minutos sin tocar el control en Umbral TV, entra el modo AFK. */
   function revisarAfk() {
     const minutos = Number(st.afk) || 0;
-    if (!minutos || AFK.activo() || modal || !$('#remoto').hidden) return;
+    if (!minutos || AFK.activo() || modal || !$('#remoto').hidden || (AJ && AJ.abierto())) return;
     if (document.hidden) return;
     if (Date.now() - ultimaTecla >= minutos * 60000) AFK.iniciar(B);
   }
@@ -877,6 +903,31 @@
   }
 
   /* ---------- arranque ---------- */
+
+  AJ = window.UmbralAjustes.crear({
+    B,
+    real,
+    PANEL,
+    $,
+    esc,
+    parse,
+    yes,
+    toast,
+    focus,
+    alcance: () => scope(),
+    estado: () => st,
+    leerEstado: () => { st = readState(); applyName(); },
+    clima: () => (tiene('clima') ? parse(B.clima(), null) : null),
+    cambiarPin: () => openPinChange(),
+    abrirRemoto: () => abrirRemoto(),
+    actualizar: () => startUpdate(),
+    bloquear: () => {
+      B.lock();   // encima de otra app, Android muestra el PIN de Umbral
+      if (!PANEL) sync();
+    },
+    afkAhora: () => AFK.iniciar(B),
+    alCerrar: () => ensureFocus(),
+  });
 
   window.umbral = {
     sync,
@@ -898,6 +949,21 @@
     afk() { if (!AFK.activo()) AFK.iniciar(B); },
     climaCambio() { renderClima(); },
     continuarCambio() { if (current === 'home') renderHero(); },
+    /** Configuración pedida desde el celular (o al volver a abrir el panel). */
+    ajustes(pantalla) {
+      despertar();
+      st = readState();
+      if (st.locked || (!PANEL && current !== 'home')) return;
+      closeModal();
+      cerrarRemoto();
+      AJ.abrir(pantalla || '');
+    },
+    /** Lo que se escribe en el celular mientras está la contraseña del Wi-Fi en pantalla. */
+    texto(v) { AJ.texto(v); },
+    borrar(n) { AJ.borrar(n); },
+    textoListo() { if (AJ.escribiendo()) AJ.conectar(); },
+    ajustesAviso(texto) { AJ.aviso(texto); },
+    ajustesRefrescar() { AJ.refrescar(); },
   };
 
   if (MODO_PROTECTOR) {
@@ -905,6 +971,19 @@
     tick();
     setInterval(tick, 5000);
     AFK.iniciar(B, Q.get('escena'));
+  } else if (PANEL) {
+    document.documentElement.classList.add('modo-panel');
+    $('#fondo').hidden = true;
+    if (!real) document.body.style.background = `#000 url(${arteDeEjemplo()}) center / cover`;
+    buildKeypad($('#modal-keypad'), modalKey);
+    applyName();
+    tick();
+    setInterval(tick, 5000);
+    if (st.locked) {
+      if (tiene('cerrarPanel')) B.cerrarPanel();
+    } else {
+      AJ.abrir(tiene('panel') ? String(B.panel()) : '');
+    }
   } else {
     buildKeypad($('#lock-keypad'), lockKey);
     buildKeypad($('#modal-keypad'), modalKey);
@@ -913,6 +992,7 @@
     setInterval(revisarAfk, 10000);
     sync();
     if (!real && Q.has('remoto')) abrirRemoto();
+    if (!real && Q.has('ajustes')) AJ.abrir(Q.get('ajustes') || '');
   }
 
   /* ---------- datos simulados (solo fuera del TV) ---------- */
@@ -920,9 +1000,9 @@
   function mockBridge() {
     const q = new URLSearchParams(location.search);
     const s = {
-      name: 'Usuario', locked: !q.has('menu') && !q.has('remoto'), pinLength: 4, pinDefault: true,
+      name: 'Usuario', locked: !['menu', 'remoto', 'ajustes', 'panel'].some((k) => q.has(k)), pinLength: 4, pinDefault: true,
       service: !q.has('sin-servicio'), home: !q.has('sin-inicio'), afk: 5,
-      version: '0.6.0', update: q.has('actualizacion') ? { name: '0.6.1', notes: '' } : null,
+      version: '0.7.0', update: q.has('actualizacion') ? { name: '0.7.1', notes: '' } : null,
     };
     let pin = '1234';
     let token = 'k3J9xQ2mV8pL5tR1';
@@ -957,6 +1037,28 @@
         .map(([c, max, min], i) => ({ fecha: fecha(i), codigo: c, max, min })),
     };
     const fotos = [];
+
+    // Configuración simulada: Wi-Fi, Bluetooth, volumen
+    const red = { on: true, conectada: true, ssid: 'Casa_5G', nivel: 4, banda: '5 GHz' };
+    const redes = [
+      ['Casa_5G', 4, '5 GHz', 'wpa'], ['Depto 3B', 4, '5 GHz', 'wpa'], ['Casa_2.4G', 4, '2,4 GHz', 'wpa'],
+      ['Fibra_4F21C9', 3, '2,4 GHz', 'wpa3'], ['Familia Rojas', 2, '5 GHz', 'wpa'], ['Invitados', 2, '2,4 GHz', 'abierta'],
+      ['Oficina_ext', 1, '2,4 GHz', 'wpa'],
+    ].map(([ssid, nivel, banda, seguridad]) => ({ ssid, nivel, banda, seguridad }));
+    const bt = {
+      on: true, buscando: false,
+      emparejados: [
+        { nombre: 'Control de voz', mac: '4C:21:D0:11:22:33', tipo: 'control', conectado: true },
+        { nombre: 'Audífonos JBL Tune', mac: '00:1A:7D:44:55:66', tipo: 'audio', conectado: false },
+        { nombre: 'Parlante living', mac: 'F4:4E:FD:77:88:99', tipo: 'audio', conectado: false },
+      ],
+      cerca: [],
+    };
+    const vol = { nivel: 32, max: 100, silencio: false, fijo: false };
+    let anim = '0.5';
+    const avisar = (ms) => setTimeout(() => window.umbral.ajustesRefrescar(), ms);
+    const conAdb = !q.has('sin-adb');
+
     return {
       state: () => JSON.stringify(s),
       tryPin: (p) => { if (p === pin) { s.locked = false; return 0; } return -1; },
@@ -1001,6 +1103,83 @@
         adb: q.get('adb') || 'apagado',
       }),
       nuevoToken: () => { token = Math.random().toString(36).slice(2, 18); },
+      ajustes: () => JSON.stringify({
+        wifi: {
+          disponible: true, permiso: !q.has('sin-permiso'), ubicacion: true, red: red.on && red.conectada ? 'wifi' : '',
+          ip: red.on && red.conectada ? '192.168.1.34' : '', on: red.on, conectada: red.on && red.conectada,
+          ssid: red.ssid, nivel: red.nivel, banda: red.banda,
+        },
+        bt: {
+          disponible: true, permiso: true, permisoBuscar: true, on: bt.on, buscando: bt.buscando,
+          emparejados: bt.on ? bt.emparejados : [], conectados: bt.on ? bt.emparejados.filter((d) => d.conectado).length : 0,
+          cerca: bt.on ? bt.cerca : [],
+        },
+        volumen: vol,
+        almacenamiento: { libre: 5.8e9, total: 16e9 },
+        animaciones: anim,
+        depuracion: conAdb,
+        conectar: conAdb ? 'depuracion' : 'android',
+        android: '11', sdk: 30, modelo: 'Caixun C55', afk: s.afk,
+      }),
+      wifiRedes: () => JSON.stringify(red.on && !q.has('sin-permiso')
+        ? redes.map((r) => Object.assign({}, r, { conectada: red.conectada && r.ssid === red.ssid })) : []),
+      wifiBuscar: () => (red.on ? 'ok' : 'apagado'),
+      wifiConectar: (ssid, seguridad, clave) => {
+        if (!conAdb) return 'android';
+        red.conectada = false;
+        setTimeout(() => {
+          if (clave === 'malamala') {
+            window.umbral.ajustesAviso(`La tele no pudo conectarse a ${ssid}. Revisa la contraseña.`);
+            red.ssid = 'Casa_5G';
+          } else {
+            const r = redes.find((x) => x.ssid === ssid) || {};
+            Object.assign(red, { ssid, nivel: r.nivel || 3, banda: r.banda || '' });
+          }
+          red.conectada = true;
+          window.umbral.ajustesRefrescar();
+        }, 2200);
+        return 'esperando';
+      },
+      wifiEncender: (on) => { red.on = on; avisar(400); return conAdb ? 'esperando' : 'android'; },
+      btBuscar: (on) => {
+        bt.buscando = on;
+        if (on) {
+          bt.cerca = [];
+          setTimeout(() => { bt.cerca.push({ nombre: 'Galaxy A54', mac: '9C:5C:F9:01:02:03', tipo: 'celular' }); window.umbral.ajustesRefrescar(); }, 900);
+          setTimeout(() => { bt.cerca.push({ nombre: 'Teclado K380', mac: 'C8:3F:26:04:05:06', tipo: 'teclado' }); window.umbral.ajustesRefrescar(); }, 1800);
+          setTimeout(() => { bt.buscando = false; window.umbral.ajustesRefrescar(); }, 5000);
+        }
+        return 'ok';
+      },
+      btVincular: (mac) => {
+        const d = bt.cerca.find((x) => x.mac === mac);
+        if (!d) return false;
+        setTimeout(() => {
+          bt.cerca = bt.cerca.filter((x) => x.mac !== mac);
+          bt.emparejados.push(Object.assign({}, d, { conectado: true }));
+          window.umbral.ajustesRefrescar();
+        }, 2500);
+        return true;
+      },
+      btOlvidar: (mac) => { bt.emparejados = bt.emparejados.filter((x) => x.mac !== mac); return 'ok'; },
+      btEncender: (on) => { bt.on = on; avisar(400); return conAdb ? 'esperando' : 'dialogo'; },
+      volumen: (cambio) => {
+        if (cambio === 1) vol.nivel = Math.min(vol.max, vol.nivel + 2);
+        else if (cambio === -1) vol.nivel = Math.max(0, vol.nivel - 2);
+        else if (cambio === 2) vol.silencio = !vol.silencio;
+        if (cambio === 1 || cambio === -1) vol.silencio = false;
+        return JSON.stringify(vol);
+      },
+      animaciones: (v) => { if (!conAdb) return false; anim = v; return true; },
+      setAfk: (m) => { s.afk = m; },
+      ajusteAndroid: (cual) => { toast(`Abriría los ajustes de Android (${cual})`); return true; },
+      desinstalar: () => { toast('Android preguntaría si desinstalar la app'); return true; },
+      reiniciar: () => conAdb,
+      pedirPermisos: () => 'dialogo',
+      activarUbicacion: () => 'depuracion',
+      cerrarPanel: () => { toast('Volvería a lo que estabas viendo'); },
+      panel: () => q.get('panel') || '',
+      tecladoActivo: () => {},
     };
   }
 

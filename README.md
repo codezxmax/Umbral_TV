@@ -25,6 +25,7 @@
 - 🔒 **Pide tu PIN** al prender la tele y al volver del modo de espera.
 - 🏠 **Toma el botón Inicio**: el control abre Umbral TV en vez del inicio de Android TV.
 - 📺 **Reúne todo en un menú**: tus apps, las entradas HDMI y los ajustes, con el clima de tu ciudad.
+- ⚙️ **Configuración propia**: Wi-Fi, Bluetooth, volumen y apps en un panel a la derecha, también encima de lo que estés viendo.
 - ▶️ **Continuar viendo**: vuelve a lo último que viste con un botón.
 - 📱 **Se maneja desde el celular**, Android o iPhone, escaneando un código QR. Sin instalar nada.
 - 🔑 **Escribe por ti los códigos de perfil**, por ejemplo el PIN de un perfil de Netflix.
@@ -67,7 +68,7 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 | ⌨️ **Teclado** | Lo que escribes aparece al instante en la tele, con sugerencias de lo que ya buscaste y textos guardados, como un correo. |
 | 🧩 **Apps** | Abre cualquier app de la tele, o un enlace de YouTube u otra página. |
 | 🔑 **Perfiles** | Guarda el código de un perfil y la tele lo escribe sola cuando lo pide. |
-| ⚙️ **Ajustes** | Control de apps (por depuración o vinculando la tele), la ciudad del clima, el tiempo del modo AFK y bloquear la tele. |
+| ⚙️ **Ajustes** | Abrir la configuración de la tele, control de apps (por depuración o vinculando la tele), la ciudad del clima, el tiempo del modo AFK y bloquear la tele. |
 
 ### 🕹️ Control de apps
 
@@ -89,6 +90,28 @@ Con el control por depuración activo, en *Ajustes › Velocidad de la tele* eli
 ## ▶️ Continuar viendo
 
 Arriba de tus apps aparece lo último que viste, con su imagen y el botón **Reproducir**. Umbral TV lo sabe por las sesiones de reproducción de Android (lo mismo que usa la tarjeta «Reproduciendo» de la tele); `instalar.bat` le da ese permiso. Si la tele no lo permite, la tarjeta muestra la última app que usaste.
+
+## ⚙️ Configuración
+
+<p align="center">
+  <img src="docs/configuracion.jpg" width="49%" alt="Configuración de Umbral TV en un panel a la derecha del menú">
+  <img src="docs/configuracion-wifi.jpg" width="49%" alt="Contraseña del Wi-Fi con el teclado de la pantalla">
+</p>
+
+Se abre con el botón ⚙️ de arriba del menú, en *Sistema › Configuración* o desde el celular, en *Ajustes › Configuración de la tele*. Si estás viendo algo, el panel aparece encima, sin cerrar la app, y **Atrás** vuelve a lo que veías.
+
+| Sección | Qué tiene |
+| --- | --- |
+| 📶 **Wi-Fi y red** | Prende o apaga el Wi-Fi, muestra las redes cercanas con su señal y se conecta con la contraseña escrita en el teclado de la pantalla o en el celular. |
+| 🎧 **Bluetooth** | Prende o apaga el Bluetooth y busca, vincula u olvida controles, audífonos y parlantes. |
+| 🔊 **Pantalla y sonido** | Volumen, velocidad de la tele, tiempo del modo AFK y accesos a la imagen y el sonido de Android. |
+| 🧩 **Apps** | Abre, revisa o desinstala cualquier app. |
+| 🛡️ **Umbral TV** | Tu nombre, el PIN, bloquear la tele y el estado del servicio. |
+| 📱 **Control desde el celular** | El código QR y un código nuevo. |
+| ℹ️ **Sistema** | Versión y actualizaciones, fecha y hora, reiniciar la tele y el espacio libre. |
+
+> [!NOTE]
+> Android no deja que una app haga todo sola. **Conectarse a una red nueva** funciona directo en Android 9 o anterior y, en Android 11 o más nuevo, con el **control por depuración** activo (*Ajustes › Control de apps* en el celular). Lo mismo pasa con prender o apagar el Wi-Fi desde Android 10, el Bluetooth desde Android 13 y reiniciar la tele. Cuando no se puede, se abre la pantalla de Android que corresponde. Conectar o desconectar algo ya vinculado por Bluetooth también se hace en Android.
 
 ## 🌄 Modo AFK
 
@@ -118,7 +141,9 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 
 - Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
-- El control por depuración solo manda teclas y texto a la tele, cambia la velocidad de las animaciones si se lo pides e instala las versiones nuevas de Umbral TV (Android exige que vengan con la misma firma). Su llave queda en la carpeta privada de la app.
+- El control por depuración solo manda teclas y texto a la tele, instala las versiones nuevas de Umbral TV (Android exige que vengan con la misma firma) y hace lo que le pidas en la configuración: cambiar la velocidad de las animaciones, conectar el Wi-Fi, prender o apagar el Wi-Fi y el Bluetooth, darle a Umbral TV los permisos que le faltan o reiniciar la tele. Su llave queda en la carpeta privada de la app.
+- La contraseña del Wi-Fi va directo a Android: Umbral TV no la guarda y, si la escribes en el celular, no queda en las sugerencias del teclado.
+- Umbral TV pide la ubicación solo porque Android la exige para mostrar las redes Wi-Fi y los dispositivos Bluetooth cercanos. No la usa para nada más.
 - «Continuar viendo» solo guarda el título, la imagen y la app de lo último que se reprodujo. No lee ni guarda tus notificaciones.
 - Los códigos de perfil se guardan cifrados con una llave que no sale de la tele, y nunca se envían al celular.
 - Usa el permiso de accesibilidad para saber qué app está abierta, atender el botón Inicio y cumplir algunas teclas que mandas desde el celular. No lee lo que muestra la pantalla.
@@ -128,6 +153,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 | Parte | Qué hace |
 | --- | --- |
 | `MainActivity` | Muestra la interfaz a pantalla completa y se declara como pantalla de inicio. |
+| `Ajustes` y `PanelActivity` | La configuración: Wi-Fi, Bluetooth, volumen, espacio y datos de la tele. Encima de otra app se abre como un panel transparente. |
 | `UmbralService` | Muestra el inicio de sesión al encender, toma el botón Inicio y revisa actualizaciones, clima y fotos. |
 | `ServidorRemoto` y `Acciones` | Entregan el control al celular y cumplen lo que pide: teclas, texto, apps, perfiles y ajustes. |
 | `ControlTV` | Se vincula con el servicio de control remoto de Android TV para usar el teclado y las flechas en cualquier app. |
@@ -144,6 +170,8 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 
 - **El celular no maneja Netflix o YouTube:** activa *Ajustes › Control de apps* en el celular. Si dice que la depuración por red está apagada, actívala en *Opciones para desarrolladores* de la tele.
 - **«Vincular» dice que no está disponible:** tu tele no trae el control remoto de Google. Usa el control por depuración.
+- **La configuración no muestra redes Wi-Fi:** elige *Permitir ver las redes* o *Activar la ubicación* en *Configuración › Wi-Fi y red*; Android las pide para buscar redes.
+- **Elegir una red abre el Wi-Fi de Android:** en Android 11 o más nuevo, activa el control por depuración (*Ajustes › Control de apps* en el celular) para conectar desde Umbral TV.
 - **El celular no abre el control:** revisa que esté en el mismo wifi que la tele. La ventana del QR muestra otras direcciones para probar.
 - **Al salir de una app aparece el inicio antiguo:** abre `instalar.bat` otra vez y acepta desactivar el inicio antiguo.
 - **Olvidaste el PIN:** `adb shell pm clear com.codezxmax.umbral` (vuelve a 1234).

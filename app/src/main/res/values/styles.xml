@@ -7,4 +7,13 @@
         <item name="android:colorBackground">@color/fondo</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
+
+    <!-- La configuración encima de otra app: transparente, sin oscurecer ni animar. -->
+    <style name="UmbralPanel" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>
