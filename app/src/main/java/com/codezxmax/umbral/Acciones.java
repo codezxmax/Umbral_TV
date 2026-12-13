@@ -85,12 +85,18 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     }
 
     void iniciar() {
-        servidor = new ServidorRemoto(ruta -> Recursos.archivoControl(app, ruta), this, () -> Store.tokenRemoto(app));
-        try {
-            servidor.iniciar(PUERTO);
-        } catch (IOException e) {
-            servidor = null;
-        }
+        ServidorRemoto srv = new ServidorRemoto(ruta -> Recursos.archivoControl(app, ruta), this, () -> Store.tokenRemoto(app));
+        servidor = srv;
+        // Se abre fuera del hilo principal: si algo falla, la tele sigue funcionando sin el control del celular.
+        Thread t = new Thread(() -> {
+            try {
+                srv.iniciar(PUERTO);
+            } catch (IOException | RuntimeException e) {
+                // sin control desde el celular
+            }
+        }, "umbral-remoto-inicio");
+        t.setDaemon(true);
+        t.start();
         control = new ControlTV(new File(app.getFilesDir(), "control-tv"), "Umbral TV", Acciones::hosts, this);
         control.iniciar();
         activa = this;
@@ -98,8 +104,12 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
 
     void detener() {
         if (activa == this) activa = null;
-        if (servidor != null) servidor.detener();
-        if (control != null) control.detener();
+        try {
+            if (servidor != null) servidor.detener();
+            if (control != null) control.detener();
+        } catch (RuntimeException e) {
+            // se está cerrando igual
+        }
     }
 
     private static List<String> hosts() {

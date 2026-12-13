@@ -91,14 +91,18 @@ public class UmbralService extends AccessibilityService {
         @Override
         public void run() {
             handler.removeCallbacks(this);
-            if (pantallaEncendida) {
-                Updater.check(UmbralService.this, false, () -> handler.post(() -> {
-                    if (Updater.pending(UmbralService.this) == null) return;
-                    MainActivity.ejecutar("umbral.sync()");
-                    MainActivity.autoActualizar();
-                }));
-                Clima.actualizar(UmbralService.this, false, () -> MainActivity.ejecutar("umbral.climaCambio()"));
-                Fondos.actualizar(UmbralService.this, false);
+            try {
+                if (pantallaEncendida) {
+                    Updater.check(UmbralService.this, false, () -> handler.post(() -> {
+                        if (Updater.pending(UmbralService.this) == null) return;
+                        MainActivity.ejecutar("umbral.sync()");
+                        MainActivity.autoActualizar();
+                    }));
+                    Clima.actualizar(UmbralService.this, false, () -> MainActivity.ejecutar("umbral.climaCambio()"));
+                    Fondos.actualizar(UmbralService.this, false);
+                }
+            } catch (RuntimeException ignorado) {
+                // se reintenta en la próxima vuelta
             }
             handler.postDelayed(this, REVISAR_MS);
         }
@@ -125,8 +129,13 @@ public class UmbralService extends AccessibilityService {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(screen, f);
         registered = true;
-        acciones = new Acciones(this);
-        acciones.iniciar();
+        // El control del celular nunca debe tumbar el servicio que cuida el PIN.
+        try {
+            acciones = new Acciones(this);
+            acciones.iniciar();
+        } catch (RuntimeException e) {
+            acciones = null;
+        }
         handler.post(revisar);
         // Recién prendido el TV: mostrar el inicio de sesión de inmediato.
         if (SystemClock.elapsedRealtime() < FRESH_BOOT_MS && Store.isLocked(this)) {
@@ -143,7 +152,13 @@ public class UmbralService extends AccessibilityService {
         if (isOverlay(pkg)) return;   // teclados y avisos del sistema no cambian nada
         String prev = previous;
         previous = pkg;
-        if (acciones != null) acciones.enPantalla(pkg);
+        if (acciones != null) {
+            try {
+                acciones.enPantalla(pkg);
+            } catch (RuntimeException ignorado) {
+                // solo informa al celular
+            }
+        }
 
         if (pkg.equals(getPackageName())) {
             onStockHome = false;

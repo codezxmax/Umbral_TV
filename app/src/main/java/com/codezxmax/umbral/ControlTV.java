@@ -94,10 +94,17 @@ final class ControlTV {
 
     void detener() {
         vivo = false;
-        cerrar(control);
-        cerrar(vinculando);
+        SSLSocket a = control;
+        SSLSocket b = vinculando;
         vinculando = null;
         despertar();
+        // Cerrar TLS manda un aviso por la red: no se puede hacer desde el hilo principal de Android.
+        Thread t = new Thread(() -> {
+            cerrar(a);
+            cerrar(b);
+        }, "umbral-control-tv-cierre");
+        t.setDaemon(true);
+        t.start();
     }
 
     Estado estado() {
@@ -119,7 +126,8 @@ final class ControlTV {
     /** Escribe el texto donde está el cursor del campo enfocado en la tele. */
     boolean texto(String texto) {
         if (texto == null || texto.isEmpty()) return false;
-        int n = texto.codePointCount(0, texto.length());
+        // Igual que androidtvremote2: inicio y fin = largo - 1. La tele inserta el texto donde está el cursor.
+        int n = texto.codePointCount(0, texto.length()) - 1;
         Proto objeto = Proto.nuevo().numero(1, n).numero(2, n).texto(3, texto);
         Proto edicion = Proto.nuevo().numero(1, 1).mensaje(2, objeto);
         Proto lote = Proto.nuevo().numero(1, imeContador).numero(2, campoContador).mensaje(3, edicion);
@@ -494,7 +502,7 @@ final class ControlTV {
         if (s == null) return;
         try {
             s.close();
-        } catch (IOException ignorado) {
+        } catch (IOException | RuntimeException ignorado) {
             // ya estaba cerrado
         }
     }

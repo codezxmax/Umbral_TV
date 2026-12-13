@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -72,6 +73,7 @@ final class ServidorRemoto {
     /** Empieza a escuchar en el primer puerto libre desde el preferido. Devuelve el puerto. */
     synchronized int iniciar(int preferido) throws IOException {
         if (vivo) return servidor.getLocalPort();
+        if (hilos.isShutdown()) throw new IOException("el servidor ya se detuvo");
         IOException ultimo = null;
         for (int p = preferido; p < preferido + 10; p++) {
             ServerSocket s = new ServerSocket();
@@ -402,29 +404,53 @@ final class ServidorRemoto {
         return d;
     }
 
-    /** Un celular conectado. */
+    /**
+     * Un celular conectado. Los mensajes se mandan desde un hilo propio: enviar() se puede llamar
+     * desde cualquier hilo, también el principal de Android, que no puede usar la red.
+     */
     static final class Sesion {
         final String ip;
         private final Socket socket;
         private final OutputStream out;
+        private final LinkedBlockingQueue<byte[]> cola = new LinkedBlockingQueue<>(512);
+        private final Thread envio;
         private volatile boolean abierta = true;
 
         Sesion(Socket socket, OutputStream out, String ip) {
             this.socket = socket;
             this.out = out;
             this.ip = ip;
+            envio = new Thread(this::mandarCola, "umbral-remoto-envio");
+            envio.setDaemon(true);
+            envio.start();
         }
 
         void enviar(String texto) {
-            try {
-                marco(0x1, texto.getBytes(StandardCharsets.UTF_8));
-            } catch (IOException e) {
-                cerrar();
-            }
+            if (!abierta) return;
+            if (!cola.offer(armar(0x1, texto.getBytes(StandardCharsets.UTF_8)))) cerrar();   // no está leyendo
         }
 
-        synchronized void marco(int op, byte[] datos) throws IOException {
+        /** Manda un marco de inmediato. Solo desde el hilo de la conexión (pong y cierre). */
+        void marco(int op, byte[] datos) throws IOException {
+            escribir(armar(op, datos));
+        }
+
+        private void mandarCola() {
+            try {
+                while (abierta) escribir(cola.take());
+            } catch (IOException | InterruptedException | RuntimeException e) {
+                // se cortó la conexión o se cerró la sesión
+            }
+            cerrar();
+        }
+
+        private synchronized void escribir(byte[] marco) throws IOException {
             if (!abierta) return;
+            out.write(marco);
+            out.flush();
+        }
+
+        private static byte[] armar(int op, byte[] datos) {
             ByteArrayOutputStream b = new ByteArrayOutputStream(datos.length + 10);
             b.write(0x80 | op);
             if (datos.length < 126) {
@@ -438,12 +464,12 @@ final class ServidorRemoto {
                 for (int i = 7; i >= 0; i--) b.write((int) (((long) datos.length >> (8 * i)) & 0xFF));
             }
             b.write(datos, 0, datos.length);
-            out.write(b.toByteArray());
-            out.flush();
+            return b.toByteArray();
         }
 
         void cerrar() {
             abierta = false;
+            envio.interrupt();
             ServidorRemoto.cerrar(socket);
         }
     }
@@ -451,7 +477,7 @@ final class ServidorRemoto {
     private static void cerrar(Socket s) {
         try {
             s.close();
-        } catch (IOException ignorado) {
+        } catch (IOException | RuntimeException ignorado) {
             // ya estaba cerrado
         }
     }

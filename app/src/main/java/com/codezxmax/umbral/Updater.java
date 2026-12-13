@@ -37,7 +37,8 @@ final class Updater {
         void failed(String message);
     }
 
-    private static final long CHECK_EVERY_MS = 2 * 60 * 1000L;
+    // El servicio revisa cada 2 minutos; el margen evita que una revisión se salte por segundos.
+    private static final long CHECK_EVERY_MS = 100 * 1000L;
     private static final long MAX_APK_BYTES = 100L * 1024 * 1024;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
 
