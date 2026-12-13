@@ -539,6 +539,10 @@
       caja.dataset.url = info.url;
     }
     $('#remoto-url').textContent = info.url.split('#')[0];
+    $('#remoto-fija').hidden = !info.fija;
+    $('#remoto-fija').innerHTML = info.fija
+      ? `Dirección fija: <b>${esc(info.fija.replace('http://', ''))}</b> · sigue sirviendo aunque la tele cambie de Wi-Fi`
+      : '';
     const otras = info.otras || [];
     $('#remoto-otras').hidden = !otras.length;
     $('#remoto-otras').textContent = otras.length ? `Si no abre, prueba: ${otras.join(' · ')}` : '';
@@ -1097,6 +1101,7 @@
       reanudar: () => { toast('Volvería a lo que estabas viendo'); return true; },
       remoto: () => JSON.stringify({
         url: `http://192.168.1.45:8642/#t=${token}`,
+        fija: q.has('sin-fija') ? undefined : 'http://umbral-7f3a.local:8642',
         otras: q.has('otras') ? ['http://192.168.49.1:8642'] : [],
         conectados: q.has('conectado') ? 1 : 0,
         avanzado: q.get('avanzado') || 'sin-vincular',

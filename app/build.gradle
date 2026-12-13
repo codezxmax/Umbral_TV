@@ -28,8 +28,8 @@ android {
         applicationId 'com.codezxmax.umbral'
         minSdk 24
         targetSdk 35
-        versionCode 11
-        versionName '0.8.2'
+        versionCode 12
+        versionName '0.8.3'
         resValue 'string', 'update_url', "https://github.com/${repositorio}/releases/latest/download/version.json"
     }
 

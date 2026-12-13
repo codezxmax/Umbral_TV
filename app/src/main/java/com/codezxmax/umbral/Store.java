@@ -147,6 +147,17 @@ final class Store {
         return t;
     }
 
+    /** Nombre fijo de la tele en la red ("umbral-7f3a"): no cambia aunque la tele cambie de Wi-Fi o de IP. */
+    static synchronized String nombreRed(Context c) {
+        String n = prefs(c).getString("nombreRed", null);
+        if (n != null && n.matches("umbral-[0-9a-f]{4}")) return n;
+        byte[] b = new byte[2];
+        new SecureRandom().nextBytes(b);
+        n = "umbral-" + hex(b);
+        prefs(c).edit().putString("nombreRed", n).apply();
+        return n;
+    }
+
     private static boolean matches(Context c, String pin) {
         if (pin == null) return false;
         SharedPreferences p = prefs(c);

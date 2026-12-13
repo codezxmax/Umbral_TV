@@ -821,6 +821,18 @@ body.en-lock .b2 {
   color: var(--naranjo-2);
 }
 
+.fija {
+  margin-top: .45rem;
+  font-size: 1.15rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.fija b {
+  font-weight: 600;
+  color: var(--cyan);
+}
+
 .otras {
   margin-top: .4rem;
   font-size: 1.1rem;

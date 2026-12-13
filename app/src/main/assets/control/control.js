@@ -1,6 +1,7 @@
 /*
  * Umbral TV — control remoto para el celular.
- * Lo entrega la propia tele (http://IP-de-la-tele:8642/#t=CÓDIGO) y habla con ella por un WebSocket.
+ * Lo entrega la propia tele (http://IP-de-la-tele:8642/#t=CÓDIGO, o por su nombre fijo umbral-xxxx.local)
+ * y habla con ella por un WebSocket.
  * Abierto como archivo (file://) usa una tele simulada, para ver el diseño.
  */
 (() => {
@@ -63,7 +64,8 @@
     };
     ws.onclose = () => {
       clearInterval(latido);
-      if (!abrio && ++fallasSeguidas >= 3) {
+      if (!abrio) direccion.fallo(++fallasSeguidas);
+      if (!abrio && fallasSeguidas >= 3) {
         linea('No se pudo conectar. Escanea de nuevo el código de la tele.', 'mal');
       } else {
         linea('Sin conexión con la tele. Reintentando…', 'mal');
@@ -86,6 +88,86 @@
     if (!document.hidden && (!ws || ws.readyState > 1)) { pausa = 500; conectar(); }
   });
 
+  /* ---------- dirección fija de la tele ---------- */
+
+  // La IP de la tele cambia si se cambia de Wi-Fi; su nombre (umbral-xxxx.local) no. Si el celular llega por el
+  // nombre, el control se pasa a él. Y si no logra conectar, prueba la otra dirección que conoce antes de rendirse.
+  const direccion = (() => {
+    const leer = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+    const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
+    const sinNombre = () => { try { return sessionStorage.getItem('umbral-sin-local') === '1'; } catch (e) { return false; } };
+    const marcarSinNombre = () => { try { sessionStorage.setItem('umbral-sin-local', '1'); } catch (e) { /* nada */ } };
+    const puerto = location.port || '80';
+    const porNombre = /\.local$/i.test(location.hostname);
+    let probando = false;
+    let revisada = false;
+
+    if (new URLSearchParams(location.hash.slice(1)).has('sin-local')) marcarSinNombre();
+
+    /** ¿La tele contesta en esa dirección, con este código? (una conexión de prueba que la tele cierra al tiro) */
+    function probar(host, listo) {
+      if (probando || DEMO || !token || !host || host.toLowerCase() === location.host.toLowerCase()) return;
+      probando = true;
+      let w = null;
+      let hecho = false;
+      const fin = (ok) => {
+        if (hecho) return;
+        hecho = true;
+        probando = false;
+        clearTimeout(reloj);
+        try { if (w) w.close(); } catch (e) { /* ya cerrada */ }
+        listo(ok);
+      };
+      const reloj = setTimeout(() => fin(false), 4000);
+      try {
+        w = new WebSocket(`ws://${host}/ws?t=${encodeURIComponent(token)}&probar=1`);
+        w.onopen = () => fin(true);
+        w.onerror = () => fin(false);
+        w.onclose = () => fin(false);
+      } catch (e) {
+        fin(false);
+      }
+    }
+
+    function mudarse(host, extra) {
+      location.replace(`http://${host}/#t=${encodeURIComponent(token)}${extra || ''}`);
+    }
+
+    /** Con cada estado de la tele: anota sus dos direcciones y, si el celular llega por el nombre, se pasa a él. */
+    function estado(m) {
+      if (DEMO) return;
+      const fija = m.local ? `${m.local}:${puerto}` : '';
+      if (fija) guardar('umbral-fija', fija);
+      if (m.ip) guardar('umbral-ip', `${m.ip}:${puerto}`);
+      if (!fija || porNombre || revisada || sinNombre()) return;
+      // El control agregado a la pantalla de inicio no se cambia solo: lo hace si un día deja de llegar a la IP.
+      if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) return;
+      revisada = true;
+      probar(fija, (ok) => {
+        if (ok) mudarse(fija);
+        else marcarSinNombre();
+      });
+    }
+
+    /** No se pudo conectar: la tele pudo cambiar de IP o de red, así que se prueba la otra dirección conocida. */
+    function fallo(n) {
+      if (DEMO || n < 2 || (n - 2) % 3) return;
+      const otra = porNombre ? leer('umbral-ip') : leer('umbral-fija');
+      if (!otra) return;
+      probar(otra, (ok) => {
+        if (ok) mudarse(otra, porNombre ? '&sin-local=1' : '');
+      });
+    }
+
+    /** El nombre fijo de la tele, si se conoce ("umbral-7f3a.local"). */
+    function nombre() {
+      if (porNombre) return location.hostname;
+      return leer('umbral-fija').replace(/:\d+$/, '');
+    }
+
+    return { estado, fallo, nombre };
+  })();
+
   function linea(texto, tipo) {
     $('#linea').textContent = texto;
     $('#punto').className = 'punto' + (tipo ? ' ' + tipo : '');
@@ -98,6 +180,7 @@
       case 'estado':
         estado = m;
         pintarEstado();
+        direccion.estado(m);
         break;
       case 'ajustes':
         ajustes = m;
@@ -138,7 +221,8 @@
     else if (estado.appNombre) partes.push(`en la tele: ${estado.appNombre}`);
     linea(partes.join(' · '), 'ok');
     $('#aviso-vincular').hidden = !!estado.manejaApps || estado.bloqueado;
-    $('#version').textContent = estado.version ? `Umbral TV ${estado.version}` : '';
+    const fija = estado.local || direccion.nombre();
+    $('#version').textContent = [estado.version ? `Umbral TV ${estado.version}` : '', fija].filter(Boolean).join(' · ');
     pintarControlApps();
   }
 
@@ -883,7 +967,7 @@
     };
     const est = {
       nombre: 'Usuario', bloqueado: false, avanzado: q.get('avanzado') || 'sin-vincular', adb: q.get('adb') || 'apagado',
-      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.2', conectados: 1,
+      app: 'com.netflix.ninja', appNombre: 'Netflix', version: '0.8.3', conectados: 1, local: 'umbral-7f3a.local', ip: '192.168.1.34',
     };
     est.manejaApps = est.adb === 'conectado' || est.avanzado === 'vinculado';
     setTimeout(() => {

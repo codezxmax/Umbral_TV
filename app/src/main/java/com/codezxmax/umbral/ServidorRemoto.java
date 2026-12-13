@@ -28,7 +28,8 @@ import java.util.function.Supplier;
  * Servidor web chico que corre en la tele para el control desde el celular:
  *  - entrega la página del control (archivos de assets/control),
  *  - /icono/<paquete> entrega el ícono de una app,
- *  - /ws abre un WebSocket por donde van las teclas, el texto y el estado.
+ *  - /ws abre un WebSocket por donde van las teclas, el texto y el estado (con &probar=1 solo confirma que
+ *    la tele contesta en esa dirección y se cierra al tiro).
  * Todo lo que no es la página pide el código del QR (?t=...). Solo se escucha en la red de la casa.
  */
 final class ServidorRemoto {
@@ -186,7 +187,7 @@ final class ServidorRemoto {
                     responder(out, 400, "text/plain", "Falta Upgrade: websocket".getBytes(StandardCharsets.UTF_8), null);
                     return;
                 }
-                websocket(c, in, out, llave);
+                websocket(c, in, out, llave, "1".equals(params.get("probar")));
                 return;
             }
 
@@ -306,7 +307,7 @@ final class ServidorRemoto {
 
     /* ---------- WebSocket ---------- */
 
-    private void websocket(Socket c, InputStream in, OutputStream out, String llave) throws IOException {
+    private void websocket(Socket c, InputStream in, OutputStream out, String llave, boolean prueba) throws IOException {
         String acepta;
         try {
             byte[] sha = MessageDigest.getInstance("SHA-1")
@@ -318,6 +319,12 @@ final class ServidorRemoto {
         out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                 + "Sec-WebSocket-Accept: " + acepta + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
+        if (prueba) {
+            // El celular solo quería saber si llega a la tele por su nombre fijo: se cierra al tiro, sin sesión.
+            out.write(new byte[]{(byte) 0x88, 2, 0x03, (byte) 0xE8});
+            out.flush();
+            return;
+        }
         c.setSoTimeout(75000);   // el celular manda un ping cada 25 s
 
         String ip = c.getInetAddress() != null ? c.getInetAddress().getHostAddress() : "";

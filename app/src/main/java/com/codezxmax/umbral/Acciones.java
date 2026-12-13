@@ -7,8 +7,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 
@@ -90,6 +96,14 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private volatile long ultimaActividad;
     private volatile boolean avisarConexion;   // anunciar "Listo" solo cuando la persona lo activó
     private final java.util.concurrent.atomic.AtomicBoolean asistenteLibre = new java.util.concurrent.atomic.AtomicBoolean(true);
+    private NombreLocal nombreLocal;
+    private WifiManager.MulticastLock candado;
+    private ConnectivityManager.NetworkCallback vigiaRed;
+    private final Handler principal = new Handler(Looper.getMainLooper());
+    private final Runnable redNueva = () -> {
+        NombreLocal n = nombreLocal;
+        if (n != null) n.reiniciar();
+    };
 
     Acciones(UmbralService servicio) {
         this.servicio = servicio;
@@ -115,6 +129,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         adb = new ControlAdb(this::hosts, () -> Certificado.cargarOCrear(carpeta, "Umbral TV"),
                 () -> app.getApplicationInfo().sourceDir, "umbral-tv@tele", this::adbCambio);
         adb.iniciar(Store.adbActivo(app));
+        iniciarNombre();
         activa = this;
     }
 
@@ -127,6 +142,81 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         } catch (RuntimeException e) {
             // se está cerrando igual
         }
+        detenerNombre();
+    }
+
+    /* ---------- nombre fijo en la red ---------- */
+
+    /**
+     * La tele contesta "umbral-xxxx.local" con la IP que tenga en ese momento: si cambia de Wi-Fi o de IP, el
+     * celular la sigue encontrando por ese nombre. Si algo falla, el control sigue funcionando con la IP.
+     */
+    private void iniciarNombre() {
+        try {
+            NombreLocal n = new NombreLocal(Store.nombreRed(app) + ".local", NombreLocal.PUERTO_MDNS, () -> Red.ipLocal(app));
+            nombreLocal = n;
+            WifiManager wifi = (WifiManager) app.getSystemService(Context.WIFI_SERVICE);
+            if (wifi != null) {
+                // Sin esto el Wi-Fi de algunas teles bota las preguntas que llegan a todo el grupo.
+                WifiManager.MulticastLock l = wifi.createMulticastLock("umbral-nombre");
+                l.setReferenceCounted(false);
+                l.acquire();
+                candado = l;
+            }
+            n.iniciar();
+        } catch (RuntimeException e) {
+            // sin nombre fijo
+        }
+        try {
+            ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network red) {
+                    redCambio();
+                }
+
+                @Override
+                public void onLinkPropertiesChanged(Network red, LinkProperties propiedades) {
+                    redCambio();
+                }
+            };
+            cm.registerDefaultNetworkCallback(cb);
+            vigiaRed = cb;
+        } catch (RuntimeException e) {
+            // se reanuncia igual en la próxima pregunta
+        }
+    }
+
+    /** Otra red u otra IP: se espera a que se asiente y se avisa la dirección nueva. */
+    private void redCambio() {
+        principal.removeCallbacks(redNueva);
+        principal.postDelayed(redNueva, 1500);
+    }
+
+    private void detenerNombre() {
+        principal.removeCallbacks(redNueva);
+        try {
+            ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && vigiaRed != null) cm.unregisterNetworkCallback(vigiaRed);
+        } catch (RuntimeException e) {
+            // ya no estaba
+        }
+        vigiaRed = null;
+        if (nombreLocal != null) nombreLocal.detener();
+        nombreLocal = null;
+        try {
+            if (candado != null && candado.isHeld()) candado.release();
+        } catch (RuntimeException e) {
+            // ya estaba suelto
+        }
+        candado = null;
+    }
+
+    /** "umbral-7f3a.local", o null si no hay nombre fijo. */
+    private String nombreFijo() {
+        NombreLocal n = nombreLocal;
+        return n == null || !n.escuchando() ? null : n.nombre();
     }
 
     private List<String> hosts() {
@@ -151,6 +241,8 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             } else {
                 int puerto = servidor.puerto();
                 o.put("url", "http://" + ip + ":" + puerto + "/#t=" + Store.tokenRemoto(app));
+                String fijo = nombreFijo();
+                if (fijo != null) o.put("fija", "http://" + fijo + ":" + puerto);
                 JSONArray otras = new JSONArray();
                 for (String otra : ips) if (!otra.equals(ip)) otras.put("http://" + otra + ":" + puerto);
                 o.put("otras", otras);
@@ -822,6 +914,10 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             o.put("appNombre", nombreApp(enPantalla));
             o.put("version", Updater.currentName(app));
             o.put("conectados", servidor == null ? 0 : servidor.conectados());
+            String fijo = nombreFijo();
+            if (fijo != null) o.put("local", fijo);
+            String ip = Red.ipLocal(app);
+            if (ip != null) o.put("ip", ip);
         } catch (JSONException | RuntimeException ignorado) {
             // lo que alcanzó a armarse
         }

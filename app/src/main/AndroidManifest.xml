@@ -12,6 +12,8 @@
 
     <!-- Para saber la dirección de la tele en la red (la del código QR del control). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Nombre fijo de la tele en la red (umbral-xxxx.local): recibir las preguntas que van a todo el grupo -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- Para instalar las actualizaciones de Umbral. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

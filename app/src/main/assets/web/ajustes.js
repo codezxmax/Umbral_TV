@@ -499,6 +499,9 @@
       const n = Number(remoto.conectados) || 0;
       h += tarjeta(n ? 'ok' : 'neutra', 'celular', n ? (n === 1 ? '1 celular conectado' : `${n} celulares conectados`) : 'Ningún celular conectado',
         remoto.url.split('#')[0], 'El celular tiene que estar en el mismo Wi-Fi que la tele');
+      if (remoto.fija) {
+        h += nota(`Dirección fija: <b>${esc(remoto.fija.replace('http://', ''))}</b>. El control del celular la usa solo y sigue funcionando aunque la tele cambie de Wi-Fi o de dirección.`, 'cian');
+      }
       h += lista(
         fila({ id: 'qr', accion: 'qr', ico: 'qr', t: 'Mostrar el código QR', s: 'Escanéalo con la cámara del celular', fin: false }) +
         fila({ id: 'token', accion: 'token', ico: 'actualizar', t: 'Código nuevo', s: 'Desconecta a los celulares que tenían el anterior', fin: false })
@@ -578,7 +581,9 @@
       if (conectando) {
         const w = aj.wifi || {};
         if (w.conectada && w.ssid === conectando.ssid) {
-          toast(`Conectado a ${conectando.ssid}`);
+          const fija = tiene('remoto') && (parse(B.remoto(), {}) || {}).fija;
+          if (fija) toast(`Conectado a ${conectando.ssid}. El control del celular vuelve solo si el celular está en esta misma red.`, 5000);
+          else toast(`Conectado a ${conectando.ssid}`);
           conectando = null;
         } else if (ahora > conectando.hasta) {
           toast(`No se pudo conectar a ${conectando.ssid}. Revisa la contraseña y vuelve a intentarlo.`, 6000);

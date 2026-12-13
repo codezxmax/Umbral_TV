@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.8.3
+
+- **Dirección fija para el control del celular:** la tele responde en tu red a un nombre que no cambia, como `umbral-7f3a.local`, y el control se pasa solo a él. Si la tele se cambia de Wi-Fi o le toca otra IP, el celular vuelve a conectarse sin escanear el QR de nuevo, mientras esté en la misma red. Funciona en iPhone y en Android con el sistema al día; si el celular no reconoce el nombre, el control sigue usando la IP.
+- Si el control no logra conectar, prueba la otra dirección que conoce (el nombre fijo o la última IP) antes de pedir el QR, también en el control agregado a la pantalla de inicio.
+- La ventana del QR y *Configuración › Control desde el celular* muestran la dirección fija. Al conectar la tele a otro Wi-Fi, el aviso recuerda que el control vuelve solo.
+
 ## 0.8.2
 
 - **Asistente más confiable:** Umbral TV ya no tapa la búsqueda que muestra el Asistente (en algunas teles la muestra el inicio de Android TV) y, con el control por depuración activo, si el Asistente no aparece lo vuelve a pedir como lo hace adb.

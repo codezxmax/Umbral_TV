@@ -62,6 +62,8 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 2. **Escanéalo con la cámara del celular.** Se abre el control en el navegador; el celular tiene que estar en el mismo wifi que la tele.
 3. Para tenerlo a mano, agrégalo a la pantalla de inicio: en iPhone con *Compartir › Agregar a inicio*, y en Android con *⋮ › Agregar a la pantalla principal*.
 
+🧭 **Dirección fija:** la tele también responde a un nombre que no cambia, como `umbral-7f3a.local` (aparece en la ventana del QR y en *Configuración › Control desde el celular*). El control se pasa solo a ese nombre, así que sigue funcionando aunque la tele se cambie de Wi-Fi o le toque otra IP, sin escanear el QR de nuevo. Funciona en iPhone y en Android con el sistema al día; si el celular no reconoce el nombre, el control sigue con la IP. El celular tiene que estar en la misma red que la tele, y sin VPN.
+
 | Pestaña | Qué tiene |
 | --- | --- |
 | 🎮 **Control** | Cruz o touchpad, Atrás, Inicio, Menú, reproducción, volumen, números, Asistente de Google y Buscar. Las flechas y el volumen se repiten si los mantienes apretados. |
@@ -74,7 +76,7 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
 
 Toca **Asistente** en el control del celular y pídele algo: «películas de terror», «¿qué tiempo hará mañana?». La tele se lo pregunta al Asistente de Google y muestra la respuesta. Funciona en teles que traen el Asistente de Google. La tele confirma en el celular si el Asistente apareció; si no, la hoja muestra qué pasó, con detalles para copiar.
 
-- 🎤 **Hablándole al celular:** tocas el micrófono y hablas, o lo mantienes apretado mientras hablas. Chrome para Android no presta el micrófono a páginas de tu red sin HTTPS, como la del control, así que se activa una sola vez: si todavía no está activado, al tocar el micrófono aparecen los pasos.
+- 🎤 **Hablándole al celular:** tocas el micrófono y hablas, o lo mantienes apretado mientras hablas. Chrome para Android no presta el micrófono a páginas de tu red sin HTTPS, como la del control, así que se activa una sola vez: si todavía no está activado, al tocar el micrófono aparecen los pasos. Con la dirección fija, ese paso no se repite aunque la tele cambie de IP.
 - ⌨️ **Escribiendo o dictando:** con el micrófono del teclado del celular. Funciona en cualquier celular, también en iPhone.
 - 📺 **Con el control de la tele:** **Abrir en la tele** lo deja escuchando, para hablarle al micrófono del control. El botón del Asistente del control físico sigue funcionando como siempre: Umbral TV solo toma los botones Inicio y Atrás.
 
@@ -149,6 +151,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 
 - Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
+- La tele anuncia su nombre fijo (`umbral-….local`) solo dentro de tu red, como lo hacen las impresoras y los parlantes. Ese nombre no abre nada sin el código del QR.
 - El control por depuración solo manda teclas y texto a la tele, instala las versiones nuevas de Umbral TV (Android exige que vengan con la misma firma) y hace lo que le pidas en la configuración: cambiar la velocidad de las animaciones, conectar el Wi-Fi, prender o apagar el Wi-Fi y el Bluetooth, darle a Umbral TV los permisos que le faltan o reiniciar la tele. Su llave queda en la carpeta privada de la app.
 - Lo que le pides al Asistente lo procesa Google en la tele, igual que si se lo dijeras al control. Si le hablas al celular, la voz la transcribe el navegador del celular (Chrome usa el servicio de voz de Google). Umbral TV no lo guarda.
 - La contraseña del Wi-Fi va directo a Android: Umbral TV no la guarda y, si la escribes en el celular, no queda en las sugerencias del teclado.
@@ -165,6 +168,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 | `Ajustes` y `PanelActivity` | La configuración: Wi-Fi, Bluetooth, volumen, espacio y datos de la tele. Encima de otra app se abre como un panel transparente. |
 | `UmbralService` | Muestra el inicio de sesión al encender, toma el botón Inicio y revisa actualizaciones, clima y fotos. |
 | `ServidorRemoto` y `Acciones` | Entregan el control al celular y cumplen lo que pide: teclas, texto, apps, perfiles y ajustes. |
+| `NombreLocal` | Contesta el nombre fijo de la tele en la red (mDNS), para que el celular la encuentre aunque cambie de Wi-Fi o de IP. |
 | `ControlTV` | Se vincula con el servicio de control remoto de Android TV para usar el teclado y las flechas en cualquier app. |
 | `ControlAdb` y `Adb` | El control de apps por depuración: se conecta a la depuración por red de la propia tele y manda teclas y texto. |
 | `Inyector` | El modo rápido: queda abierto en la tele, con permisos de depuración, y crea cada tecla al instante. |
@@ -182,6 +186,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 - **La configuración no muestra redes Wi-Fi:** elige *Permitir ver las redes* o *Activar la ubicación* en *Configuración › Wi-Fi y red*; Android las pide para buscar redes.
 - **Elegir una red abre el Wi-Fi de Android:** en Android 11 o más nuevo, activa el control por depuración (*Ajustes › Control de apps* en el celular) para conectar desde Umbral TV.
 - **El celular no abre el control:** revisa que esté en el mismo wifi que la tele. La ventana del QR muestra otras direcciones para probar.
+- **La tele se cambió de Wi-Fi y el control quedó desconectado:** pon el celular en la misma red que la tele y espera unos segundos; vuelve solo por la dirección fija. Si tu celular no reconoce nombres `.local` (o tiene una VPN activa), escanea el QR otra vez.
 - **Al salir de una app aparece el inicio antiguo:** abre `instalar.bat` otra vez y acepta desactivar el inicio antiguo.
 - **Olvidaste el PIN:** `adb shell pm clear com.codezxmax.umbral` (vuelve a 1234).
 - **Quieres volver al inicio de siempre:** `adb shell pm enable com.google.android.tvlauncher` y después `adb uninstall com.codezxmax.umbral`
