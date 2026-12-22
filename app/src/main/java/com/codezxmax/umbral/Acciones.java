@@ -187,7 +187,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente, Mant
         control.iniciar();
         adb = new ControlAdb(this::hosts, () -> Certificado.cargarOCrear(carpeta, "Umbral TV"),
                 () -> app.getApplicationInfo().sourceDir, "umbral-tv@tele", this::adbCambio);
-        adb.recordarPermiso(() -> Store.adbLlaveConocida(app), () -> Store.setAdbLlaveConocida(app, true));
+        adb.alAceptar(() -> Store.setAdbLlaveConocida(app, true));
         adb.iniciar(Store.adbActivo(app));
         iniciarNombre();
         vigilarDepuracion();

@@ -11,6 +11,8 @@
 - **Touchpad:** un deslizamiento largo da todos los pasos que corresponden, y si dejas el dedo quieto sigue en esa dirección.
 - En *Ajustes › Velocidad* del celular aparece cuánto demora la tele en contestar, y el diagnóstico trae los tiempos dentro de la tele.
 - Los íconos de las apps en el celular pesan mucho menos, y la lista se actualiza sola al instalar o borrar una app en la tele.
+- **Permiso de depuración:** la tele pregunta solo cuando tocas *Activar* o *Reintentar* en el celular, nunca al encender. Y se explica mejor cómo aceptarlo, porque al bajar el foco queda en «Cancelar».
+- Al vincular el control de Google, si la tele demora en guardar el permiso ya no vuelve a «Sin vincular». Y «Continuar» ya no muestra la ventana del código.
 
 ## 0.8.9
 

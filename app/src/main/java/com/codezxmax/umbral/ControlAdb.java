@@ -80,7 +80,6 @@ final class ControlAdb {
     private Thread hilo;
     /** La persona pidió conectar: esta vez sí se puede mostrar «¿Permitir la depuración?» en la tele. */
     private volatile boolean avisoPermitido;
-    private volatile java.util.function.BooleanSupplier llaveConocida = () -> false;
     private volatile Runnable alAceptar = () -> { };
 
     ControlAdb(Supplier<List<String>> hosts, Llaves llaves, Supplier<String> apk, String nombre, Oyente oyente) {
@@ -114,17 +113,16 @@ final class ControlAdb {
         despertar();
     }
 
-    /**
-     * Con esto, al volver a conectarse sola (al prender la tele, tras una actualización o un corte) no muestra
-     * «¿Permitir la depuración?» si la tele ya había aceptado la llave: si la olvidó, espera a que la persona toque
-     * Reintentar, en vez de sorprenderla con el aviso mientras ve algo.
-     */
-    void recordarPermiso(java.util.function.BooleanSupplier conocida, Runnable aceptada) {
-        llaveConocida = conocida;
+    /** Para anotar que la tele aceptó la llave. */
+    void alAceptar(Runnable aceptada) {
         alAceptar = aceptada;
     }
 
-    /** La persona lo activó (o pidió reintentar): conectar ahora, y si hace falta, que la tele pregunte. */
+    /**
+     * La persona lo activó (o pidió reintentar): conectar ahora, y si hace falta, que la tele pregunte. Solo aquí: al
+     * volver a conectarse sola (al prender la tele, tras una actualización o un corte) no muestra «¿Permitir la
+     * depuración?», para no sorprender a nadie mientras ve algo.
+     */
     void activar() {
         activo = true;
         avisoPermitido = true;
@@ -274,7 +272,7 @@ final class ControlAdb {
                 continue;
             }
             Adb a = null;
-            boolean pedir = avisoPermitido || !llaveConocida.getAsBoolean();
+            boolean pedir = avisoPermitido;
             try {
                 a = conectar(pedir);
                 if (!activo || !vivo) continue;   // la apagaron mientras esperaba el permiso
