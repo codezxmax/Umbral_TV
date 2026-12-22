@@ -1512,7 +1512,7 @@
       html += '<div class="texto-v">Con el control de Google vinculado no hace falta: solo sirve para que las actualizaciones se instalen sin preguntar y para algunos ajustes.</div>';
     }
     if (estado.adb === 'permiso') {
-      html += '<div class="pide">La tele está preguntando <b>«¿Permitir la depuración?»</b>. Marca <b>«Permitir siempre»</b> y acepta con el control de la tele.</div>';
+      html += '<div class="pide">La tele está preguntando <b>«¿Permitir la depuración?»</b>. Marca <b>«Permitir siempre»</b> y elige <b>«Permitir»</b>. Ojo: al bajar puede quedar en «Cancelar».</div>';
     }
     if (estado.adb === 'sin-depuracion') {
       html += '<ol class="pasos"><li>En la tele: <b>Configuración › Preferencias del dispositivo › Información</b>, presiona OK 7 veces sobre <b>Compilación</b>.</li>' +

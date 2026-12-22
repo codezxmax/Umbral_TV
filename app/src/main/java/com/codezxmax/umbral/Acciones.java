@@ -524,7 +524,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente, Mant
                 ultimoRevivir = -1_000_000L;   // si la tele la apagó, se prende antes de conectar
                 revivirDepuracion("al tocar Activar en el celular");
                 adb.activar();
-                aviso(s, "Mira la tele: si pregunta «¿Permitir la depuración?», marca «Permitir siempre» y acepta con el control de la tele.");
+                aviso(s, "Mira la tele: si pregunta «¿Permitir la depuración?», marca «Permitir siempre» y elige «Permitir». Ojo: al bajar puede quedar en «Cancelar».");
                 avisarEstado();
                 break;
             case "animaciones":
@@ -1547,7 +1547,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente, Mant
         // Con el control de Google vinculado, la depuración es opcional: no se insiste con avisos.
         boolean google = control != null && control.conectado();
         if (e == ControlAdb.Estado.PERMISO) {
-            difundir(avisoJson("La tele está preguntando «¿Permitir la depuración?»: marca «Permitir siempre» y acepta con el control de la tele."));
+            difundir(avisoJson("La tele está preguntando «¿Permitir la depuración?»: marca «Permitir siempre» y elige «Permitir». Ojo: al bajar puede quedar en «Cancelar»."));
         } else if (e == ControlAdb.Estado.CONECTADO) {
             if (avisarConexion) {
                 avisarConexion = false;

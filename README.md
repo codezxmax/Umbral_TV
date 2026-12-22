@@ -94,7 +94,7 @@ Si el Asistente no aparece, toca **Diagnóstico de la tele** en la hoja del Asis
 
 Para moverte y escribir **dentro de Netflix, YouTube y las demás apps**, activa en el celular *Ajustes › Control de apps* una de estas dos opciones (con una basta):
 
-- **Por depuración (recomendado):** usa la depuración por red de la tele, la misma que usa `instalar.bat`. Toca **Activar** y, cuando la tele pregunte «¿Permitir la depuración?», marca **Permitir siempre** y acepta con el control de la tele. Se hace una sola vez. En el **modo rápido** cada tecla llega al instante.
+- **Por depuración (recomendado):** usa la depuración por red de la tele, la misma que usa `instalar.bat`. Toca **Activar** y, cuando la tele pregunte «¿Permitir la depuración?», marca **Permitir siempre** y elige **Permitir** (ojo: al bajar, puede quedar en *Cancelar*). Se hace una sola vez. En el **modo rápido** cada tecla llega al instante.
 - **Vinculando la tele:** si tu tele trae el control remoto de Google, toca **Vincular** y escribe el código de 6 caracteres que aparece en la tele.
 
 Sin ninguna de las dos igual funcionan las apps, los enlaces, el volumen, la reproducción y el menú de Umbral TV.
