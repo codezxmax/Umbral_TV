@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.8.9
+
+- **El control del celular ya no se pierde tan fácil:** el celular y la tele comprueban cada pocos segundos que la conexión siga viva. Antes, si el Wi-Fi se cortaba sin avisar, el control podía decir «Conectado» sin estarlo.
+- **Al desbloquear el celular** se comprueba la conexión al tiro y, si murió, se abre otra. Lo que toques mientras tanto se guarda unos segundos y se manda apenas vuelve; si no alcanza a llegar, el celular lo dice.
+- Para reconectar se prueban a la vez la dirección fija y la IP, sin recargar la página, y se reintenta cada 3 segundos como máximo (antes, hasta 10).
+- El Wi-Fi de la tele ya no se duerme para ahorrar mientras un celular está conectado y la pantalla está prendida.
+- Al actualizarse, Umbral TV espera a que se libere su puerto de siempre en vez de cambiarse a otro, donde el celular no lo encontraba.
+- Los avisos distinguen entre «la tele no contesta» y «el código cambió»: solo en el segundo caso hay que escanear el QR de nuevo.
+
 ## 0.8.8
 
 - **La depuración ya no hay que prenderla a cada rato:** si la tele la apaga (al apagarse, al instalar algo o sin razón), Umbral TV la vuelve a prender sola, como estaba cuando funcionaba. Para eso, la primera vez que conecta se da permiso de cambiar ajustes del sistema; solo vuelve a encender, nunca apaga nada.

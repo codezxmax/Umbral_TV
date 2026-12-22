@@ -16,6 +16,9 @@
     <!-- Nombre fijo de la tele en la red (umbral-xxxx.local): recibir las preguntas que van a todo el grupo -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
+    <!-- Que el Wi-Fi de la tele no se duerma mientras un celular está conectado como control. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Volver a prender la depuración si la tele la apaga sola. Lo da la propia depuración (pm grant), no se pide. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 

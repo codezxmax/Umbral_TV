@@ -5,6 +5,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.BindException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -51,12 +52,20 @@ final class ServidorRemoto {
     }
 
     static final int MAX_MENSAJE = 64 * 1024;
+    /** Cada cuánto la tele le pregunta al celular si sigue ahí. Contesta el navegador solo, aunque la página esté dormida. */
+    private static final long PULSO_MS = 15_000;
+    /** Sin nada del celular en este rato, la conexión se da por perdida. */
+    private static final long PERDIDA_MS = 60_000;
+    /** Lo mismo, si ese celular ya abrió otra conexión: lo más seguro es que la anterior haya quedado muerta. */
+    private static final long REEMPLAZO_MS = 8_000;
+    /** Uno cada medio segundo: si el puerto de siempre está ocupado, casi siempre es el servidor anterior cerrándose. */
+    private static final int INTENTOS_PUERTO = 12;
 
     private final Archivos archivos;
     private final Manejador manejador;
     private final Supplier<String> token;
     private final CopyOnWriteArrayList<Sesion> sesiones = new CopyOnWriteArrayList<>();
-    private final ThreadPoolExecutor hilos = new ThreadPoolExecutor(2, 24, 30, TimeUnit.SECONDS,
+    private final ThreadPoolExecutor hilos = new ThreadPoolExecutor(2, 64, 30, TimeUnit.SECONDS,
             new SynchronousQueue<>(), r -> {
                 Thread t = new Thread(r, "umbral-remoto");
                 t.setDaemon(true);
@@ -71,12 +80,30 @@ final class ServidorRemoto {
         this.token = token;
     }
 
-    /** Empieza a escuchar en el primer puerto libre desde el preferido. Devuelve el puerto. */
-    synchronized int iniciar(int preferido) throws IOException {
+    /**
+     * Empieza a escuchar y devuelve el puerto. Insiste unos segundos con el preferido, porque es el que conocen los
+     * celulares; si sigue ocupado, usa el primero libre que venga después. Puede demorar: no llamar del hilo principal.
+     */
+    int iniciar(int preferido) throws IOException {
+        for (int i = 0; i < INTENTOS_PUERTO; i++) {
+            try {
+                return abrir(preferido, preferido);
+            } catch (BindException e) {
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException x) {
+                    throw new IOException(x);
+                }
+            }
+        }
+        return abrir(preferido, preferido + 9);
+    }
+
+    private synchronized int abrir(int desde, int hasta) throws IOException {
         if (vivo) return servidor.getLocalPort();
         if (hilos.isShutdown()) throw new IOException("el servidor ya se detuvo");
         IOException ultimo = null;
-        for (int p = preferido; p < preferido + 10; p++) {
+        for (int p = desde; p <= hasta; p++) {
             ServerSocket s = new ServerSocket();
             try {
                 s.setReuseAddress(true);
@@ -93,6 +120,9 @@ final class ServidorRemoto {
         Thread t = new Thread(this::aceptar, "umbral-remoto-escucha");
         t.setDaemon(true);
         t.start();
+        Thread v = new Thread(this::vigilar, "umbral-remoto-pulso");
+        v.setDaemon(true);
+        v.start();
         return servidor.getLocalPort();
     }
 
@@ -128,6 +158,27 @@ final class ServidorRemoto {
         for (Sesion s : sesiones) s.cerrar();
     }
 
+    /** Le toma el pulso a cada celular y suelta las conexiones que ya no contestan. */
+    private void vigilar() {
+        while (vivo) {
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                return;
+            }
+            long ahora = ahora();
+            for (Sesion s : sesiones) {
+                if (ahora - s.ultimo > PERDIDA_MS || (s.dudaDesde > s.ultimo && ahora - s.dudaDesde > REEMPLAZO_MS)) s.cerrar();
+                else if (ahora - s.ultimoPulso >= PULSO_MS) s.pulso();
+            }
+        }
+    }
+
+    /** Reloj que no salta si cambia la hora (ms). */
+    private static long ahora() {
+        return System.nanoTime() / 1_000_000L;
+    }
+
     private void aceptar() {
         while (vivo) {
             Socket c;
@@ -135,6 +186,11 @@ final class ServidorRemoto {
                 c = servidor.accept();
             } catch (IOException e) {
                 if (!vivo) return;
+                try {
+                    Thread.sleep(200);   // sin conexiones disponibles por un momento: no girar en vacío
+                } catch (InterruptedException x) {
+                    return;
+                }
                 continue;
             }
             try {
@@ -325,10 +381,11 @@ final class ServidorRemoto {
             out.flush();
             return;
         }
-        c.setSoTimeout(75000);   // el celular manda un ping cada 25 s
+        c.setSoTimeout((int) PERDIDA_MS + 15_000);   // por si acaso: de esto se encarga vigilar()
 
         String ip = c.getInetAddress() != null ? c.getInetAddress().getHostAddress() : "";
         Sesion s = new Sesion(c, out, ip);
+        for (Sesion otra : sesiones) if (otra.ip.equals(ip)) otra.dudar();
         sesiones.add(s);
         try {
             manejador.abierta(s);
@@ -336,6 +393,7 @@ final class ServidorRemoto {
             while (true) {
                 int b0 = in.read();
                 if (b0 < 0) return;
+                s.ultimo = ahora();
                 int b1 = leerByte(in);
                 boolean fin = (b0 & 0x80) != 0;
                 int op = b0 & 0x0F;
@@ -422,6 +480,9 @@ final class ServidorRemoto {
         private final LinkedBlockingQueue<byte[]> cola = new LinkedBlockingQueue<>(512);
         private final Thread envio;
         private volatile boolean abierta = true;
+        private volatile long ultimo = ahora();        // lo último que llegó del celular
+        private volatile long ultimoPulso = ultimo;
+        private volatile long dudaDesde = Long.MIN_VALUE;
 
         Sesion(Socket socket, OutputStream out, String ip) {
             this.socket = socket;
@@ -435,6 +496,18 @@ final class ServidorRemoto {
         void enviar(String texto) {
             if (!abierta) return;
             if (!cola.offer(armar(0x1, texto.getBytes(StandardCharsets.UTF_8)))) cerrar();   // no está leyendo
+        }
+
+        /** Ping del protocolo: lo contesta el navegador, no la página. */
+        private void pulso() {
+            ultimoPulso = ahora();
+            if (abierta && !cola.offer(armar(0x9, new byte[0]))) cerrar();
+        }
+
+        /** El mismo celular abrió otra conexión: si esta no contesta pronto, se suelta. */
+        private void dudar() {
+            dudaDesde = ahora();
+            pulso();
         }
 
         /** Manda un marco de inmediato. Solo desde el hilo de la conexión (pong y cierre). */

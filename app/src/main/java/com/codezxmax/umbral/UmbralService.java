@@ -93,10 +93,12 @@ public class UmbralService extends AccessibilityService {
         public void onReceive(Context c, Intent i) {
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 pantallaEncendida = false;
+                if (acciones != null) acciones.pantalla(false);
                 Store.lock(c);
                 show(MainActivity.EXTRA_LOCK, true);   // queda lista para cuando se prenda
             } else {
                 pantallaEncendida = true;
+                if (acciones != null) acciones.pantalla(true);
                 // Si una versión anterior dejó activado el inicio de Google para el Asistente, se desactiva.
                 if (Store.inicioPrestado(c) != null && acciones != null) acciones.devolverInicioLuego();
                 refresh();

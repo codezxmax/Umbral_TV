@@ -99,6 +99,9 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private NombreLocal nombreLocal;
     private WifiManager.MulticastLock candado;
     private ConnectivityManager.NetworkCallback vigiaRed;
+    /** Mantiene despierto el Wi-Fi de la tele mientras un celular está conectado. */
+    private WifiManager.WifiLock wifiDespierto;
+    private volatile boolean pantalla = true;
     private final Handler principal = new Handler(Looper.getMainLooper());
     private final Runnable redNueva = () -> {
         NombreLocal n = nombreLocal;
@@ -145,6 +148,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         } catch (RuntimeException e) {
             // se está cerrando igual
         }
+        cuidarWifi(true);
         detenerNombre();
         if (vigiaDepuracion != null) {
             try {
@@ -164,6 +168,34 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             Thread t = new Thread(v::apagar, "umbral-voz-apagar");
             t.setDaemon(true);
             t.start();
+        }
+    }
+
+    /* ---------- Wi-Fi despierto ---------- */
+
+    /** La tele se prendió o quedó en espera. */
+    void pantalla(boolean prendida) {
+        pantalla = prendida;
+        cuidarWifi(false);
+    }
+
+    /**
+     * Para ahorrar, el Wi-Fi de la tele duerme entre un paquete y otro, y ahí las teclas llegan tarde o se corta.
+     * Con la tele prendida y un celular conectado, se le pide que no lo haga.
+     */
+    private synchronized void cuidarWifi(boolean soltar) {
+        try {
+            boolean quiero = !soltar && pantalla && servidor != null && servidor.conectados() > 0;
+            if (wifiDespierto == null) {
+                WifiManager wifi = quiero ? (WifiManager) app.getSystemService(Context.WIFI_SERVICE) : null;
+                if (wifi == null) return;
+                wifiDespierto = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "umbral-control");
+                wifiDespierto.setReferenceCounted(false);
+            }
+            if (quiero && !wifiDespierto.isHeld()) wifiDespierto.acquire();
+            else if (!quiero && wifiDespierto.isHeld()) wifiDespierto.release();
+        } catch (RuntimeException e) {
+            // el control funciona igual, con el Wi-Fi como lo maneje la tele
         }
     }
 
@@ -296,6 +328,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
 
     @Override
     public void abierta(ServidorRemoto.Sesion s) {
+        cuidarWifi(false);
         s.enviar(estado());
         s.enviar(ajustes());
         s.enviar(apps());
@@ -306,6 +339,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
 
     @Override
     public void cerrada(ServidorRemoto.Sesion s) {
+        cuidarWifi(false);
         difundir(estado());
     }
 

@@ -33,11 +33,21 @@
 
   /* ---------- conexión ---------- */
 
-  let ws = null;
-  let pausa = 1000;
-  let latido = 0;
-  let abrio = false;
-  let fallasSeguidas = 0;
+  let ws = null;             // la conexión en uso
+  let candidatas = [];       // conexiones abriéndose
+  let conocida = '';         // la última dirección que funcionó
+  let pausa = 0;
+  let fallas = 0;
+  let caidaDesde = Date.now();
+  let codigoMalo = false;
+  let ultimoDato = 0;        // cuándo llegó lo último de la tele
+  let dudosa = false;        // al volver a la página: puede que la conexión ya no exista
+  let cola = [];             // lo que se tocó mientras no había conexión
+  let tIntento = 0;
+  let tOtra = 0;
+  let tLimite = 0;
+  let tDuda = 0;
+  let tCola = 0;
   let estado = {};
   /** Algo que avisó la tele en su estado (dentro del Asistente, "estado" es otra cosa). */
   const teleTiene = (campo) => !!estado[campo];
@@ -47,53 +57,211 @@
   let textos = [];
   let historial = [];
 
+  const LATIDO_MS = 4000;    // con la página a la vista, la tele contesta cada tanto
+  const PERDIDA_MS = 8500;   // sin nada de la tele en este rato, se conecta de nuevo
+  const LIMITE_MS = 6000;    // lo que se espera a que abra una conexión
+  const COLA_MS = 6000;      // lo que se tocó hace más que esto ya no se manda
+
+  /** Olvida una conexión sin esperar a que termine de cerrarse (con la red caída puede demorar minutos). */
+  function soltar(w) {
+    if (!w) return;
+    w.onopen = null;
+    w.onmessage = null;
+    w.onclose = null;
+    try { w.close(); } catch (e) { /* ya cerrada */ }
+  }
+
+  function soltarTodo() {
+    [tIntento, tOtra, tLimite, tDuda].forEach(clearTimeout);
+    tDuda = 0;
+    dudosa = false;
+    candidatas.forEach(soltar);
+    candidatas = [];
+    soltar(ws);
+    ws = null;
+  }
+
+  /** Abre la conexión por la última dirección que funcionó y, si no contesta al tiro, también por la otra. */
   function conectar() {
     if (!token && !DEMO) return;
-    clearInterval(latido);
-    abrio = false;
-    linea('Conectando…', '');
-    ws = DEMO ? teleDeMentira() : new WebSocket(`ws://${location.host}/ws?t=${encodeURIComponent(token)}`);
-    ws.onopen = () => {
-      abrio = true;
-      fallasSeguidas = 0;
-      pausa = 1000;
-      latido = setInterval(() => enviar({ t: 'ping' }), 25000);
+    soltarTodo();
+    pintarConexion();
+    if (DEMO) {
+      const w = teleDeMentira();
+      w.onopen = () => gano(w, '');
+      return;
+    }
+    const lista = direccion.lista();
+    if (conocida && lista.includes(conocida)) lista.sort((a, b) => (b === conocida) - (a === conocida));
+    const siguiente = () => {
+      clearTimeout(tOtra);
+      const host = lista.shift();
+      if (!host) return false;
+      abrir(host, () => { if (!siguiente() && !candidatas.length) fallo(); });
+      if (lista.length) tOtra = setTimeout(siguiente, 1200);
+      return true;
     };
-    ws.onmessage = (e) => {
+    tLimite = setTimeout(fallo, LIMITE_MS);
+    siguiente();
+  }
+
+  function abrir(host, alFallar) {
+    let w;
+    try {
+      w = new WebSocket(`ws://${host}/ws?t=${encodeURIComponent(token)}`);
+    } catch (e) {
+      setTimeout(alFallar, 0);
+      return;
+    }
+    candidatas.push(w);
+    w.onopen = () => gano(w, host);
+    w.onclose = () => {
+      candidatas = candidatas.filter((x) => x !== w);
+      alFallar();
+    };
+  }
+
+  function gano(w, host) {
+    clearTimeout(tOtra);
+    clearTimeout(tLimite);
+    candidatas.forEach((x) => { if (x !== w) soltar(x); });
+    candidatas = [];
+    ws = w;
+    conocida = host;
+    pausa = 0;
+    fallas = 0;
+    caidaDesde = 0;
+    codigoMalo = false;
+    ultimoDato = Date.now();
+    w.onmessage = (e) => {
+      ultimoDato = Date.now();
+      if (tDuda) {
+        clearTimeout(tDuda);
+        tDuda = 0;
+        dudosa = false;
+        mandarCola();
+      }
       let m;
       try { m = JSON.parse(e.data); } catch (err) { return; }
       recibir(m);
     };
-    ws.onclose = () => {
-      clearInterval(latido);
-      if (!abrio) direccion.fallo(++fallasSeguidas);
-      if (!abrio && fallasSeguidas >= 3) {
-        linea('No se pudo conectar. Escanea de nuevo el código de la tele.', 'mal');
-      } else {
-        linea('Sin conexión con la tele. Reintentando…', 'mal');
-      }
-      setTimeout(conectar, pausa);
-      pausa = Math.min(pausa * 2, 10000);
-    };
+    w.onclose = caida;
+    mandarCola();
+    if (host) direccion.conectada(host);
   }
+
+  /** Se cortó: se vuelve a conectar al tiro. */
+  function caida() {
+    if (!caidaDesde) caidaDesde = Date.now();
+    asistente.sinTele();
+    conectar();
+  }
+
+  /** Ninguna dirección contestó: se reintenta seguido, y más lento si la página no se está viendo. */
+  function fallo() {
+    soltarTodo();
+    fallas++;
+    pausa = document.hidden ? 10000 : Math.min(3000, (pausa || 250) * 2);
+    tIntento = setTimeout(conectar, pausa);
+    pintarConexion();
+    if (fallas % 3 === 1) revisarCodigo();
+  }
+
+  /** ¿No contesta la tele, o contesta que el código cambió? El WebSocket no lo dice; un pedido normal sí. */
+  function revisarCodigo() {
+    fetch(`manifest.webmanifest?t=${encodeURIComponent(token)}`, { cache: 'no-store' }).then((r) => {
+      if (ws) return;
+      codigoMalo = r.status === 403;
+      pintarConexion();
+    }).catch(() => { /* la tele no contesta */ });
+  }
+
+  function pintarConexion() {
+    if (ws) return;
+    if (codigoMalo) linea('El código cambió. Escanea de nuevo el QR de la tele.', 'mal');
+    else if (!fallas || Date.now() - caidaDesde < 5000) linea(fallas || estado.version ? 'Reconectando…' : 'Conectando…', '');
+    else linea('La tele no contesta. Revisa que esté prendida y en el mismo Wi-Fi. Reintentando…', 'mal');
+  }
+
+  /** Le pregunta algo a la tele y, si no contesta en ese plazo, conecta de nuevo. */
+  function comprobar(ms) {
+    if (!ws || ws.readyState !== 1) return;
+    clearTimeout(tDuda);
+    tDuda = setTimeout(() => { tDuda = 0; caida(); }, ms);
+    ws.send('{"t":"ping"}');
+  }
+
+  setInterval(() => {
+    if (document.hidden || !ws || tDuda) return;
+    if (Date.now() - ultimoDato > PERDIDA_MS) caida();
+    else if (ws.readyState === 1) ws.send('{"t":"ping"}');
+  }, LATIDO_MS);
+
+  /** Lo que solo sirve en el momento no se guarda para después. */
+  const seGuarda = (o) => !/^(voz-|asistente)/.test(o.t);
 
   function enviar(o) {
-    if (ws && ws.readyState === 1) {
+    if (ws && ws.readyState === 1 && !(dudosa && seGuarda(o))) {
       ws.send(JSON.stringify(o));
+      // Hace rato que no llega nada: se confirma que esto no se haya ido al vacío.
+      if (!tDuda && Date.now() - ultimoDato > LATIDO_MS + 1500) comprobar(3000);
       return true;
     }
-    if (o.t !== 'ping') aviso('Sin conexión con la tele.');
-    return false;
+    if (!token && !DEMO) return false;
+    if (!seGuarda(o) || codigoMalo) {
+      aviso('Sin conexión con la tele.');
+      return false;
+    }
+    // Se guarda un momento y se manda apenas vuelva. Una tecla mantenida no se acumula.
+    const texto = JSON.stringify(o);
+    if (o.t === 'tecla' && cola.filter((x) => x.texto === texto).length >= 3) return true;
+    if (cola.length >= 60) {
+      aviso('Sin conexión con la tele.');
+      return false;
+    }
+    cola.push({ texto, hasta: Date.now() + COLA_MS });
+    if (!tCola) tCola = setTimeout(vencerCola, COLA_MS);
+    if (!ws && !candidatas.length) { pausa = 0; conectar(); }
+    return true;
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && (!ws || ws.readyState > 1)) { pausa = 500; conectar(); }
-  });
+  function mandarCola() {
+    clearTimeout(tCola);
+    tCola = 0;
+    const lista = cola;
+    cola = [];
+    lista.forEach((x) => { if (x.hasta > Date.now()) ws.send(x.texto); });
+  }
+
+  function vencerCola() {
+    tCola = 0;
+    const antes = cola.length;
+    cola = cola.filter((x) => x.hasta > Date.now());
+    if (cola.length < antes) aviso('Sin conexión: eso no le llegó a la tele.');
+    if (cola.length) tCola = setTimeout(vencerCola, Math.max(50, cola[0].hasta - Date.now()));
+  }
+
+  /** Se volvió a la página o el celular cambió de red: no se espera el próximo intento. */
+  function despertar() {
+    if (document.hidden) return;
+    if (ws && ws.readyState === 1) {
+      if (dudosa) return;
+      dudosa = true;
+      comprobar(1800);
+    } else if (!candidatas.length) {
+      pausa = 0;
+      conectar();
+    }
+  }
+
+  document.addEventListener('visibilitychange', despertar);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) despertar(); });
+  window.addEventListener('online', despertar);
 
   /* ---------- dirección fija de la tele ---------- */
 
   // La IP de la tele cambia si se cambia de Wi-Fi; su nombre (umbral-xxxx.local) no. Si el celular llega por el
-  // nombre, el control se pasa a él. Y si no logra conectar, prueba la otra dirección que conoce antes de rendirse.
+  // nombre, el control se pasa a él. Para conectar se usan las dos direcciones que conoce: gana la que conteste.
   const direccion = (() => {
     const leer = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
     const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
@@ -103,12 +271,13 @@
     const porNombre = /\.local$/i.test(location.hostname);
     let probando = false;
     let revisada = false;
+    let tMudanza = 0;
 
     if (new URLSearchParams(location.hash.slice(1)).has('sin-local')) marcarSinNombre();
 
     /** ¿La tele contesta en esa dirección, con este código? (una conexión de prueba que la tele cierra al tiro) */
     function probar(host, listo) {
-      if (probando || DEMO || !token || !host || host.toLowerCase() === location.host.toLowerCase()) return;
+      if (probando || DEMO || !token || !host) return;
       probando = true;
       let w = null;
       let hecho = false;
@@ -141,9 +310,7 @@
       const fija = m.local ? `${m.local}:${puerto}` : '';
       if (fija) guardar('umbral-fija', fija);
       if (m.ip) guardar('umbral-ip', `${m.ip}:${puerto}`);
-      if (!fija || porNombre || revisada || sinNombre()) return;
-      // El control agregado a la pantalla de inicio no se cambia solo: lo hace si un día deja de llegar a la IP.
-      if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) return;
+      if (!fija || porNombre || revisada || sinNombre() || instalado()) return;
       revisada = true;
       probar(fija, (ok) => {
         if (ok) mudarse(fija);
@@ -151,14 +318,35 @@
       });
     }
 
-    /** No se pudo conectar: la tele pudo cambiar de IP o de red, así que se prueba la otra dirección conocida. */
-    function fallo(n) {
-      if (DEMO || n < 2 || (n - 2) % 3) return;
-      const otra = porNombre ? leer('umbral-ip') : leer('umbral-fija');
-      if (!otra) return;
-      probar(otra, (ok) => {
-        if (ok) mudarse(otra, porNombre ? '&sin-local=1' : '');
+    /** El control agregado a la pantalla de inicio no cambia de página: conecta por la otra dirección sin moverse. */
+    function instalado() {
+      return !!window.matchMedia && matchMedia('(display-mode: standalone)').matches;
+    }
+
+    /** Por dónde se puede llegar a la tele, primero la dirección de esta página. */
+    function lista() {
+      const l = [location.host.toLowerCase()];
+      const otra = (porNombre ? leer('umbral-ip') : leer('umbral-fija')).toLowerCase();
+      if (otra && !l.includes(otra)) l.push(otra);
+      return l;
+    }
+
+    /**
+     * Conectó. Si fue por la otra dirección y la de esta página ya no contesta, la página se pasa a la que sirve
+     * (para que se pueda recargar), pero no mientras se escribe o se le habla al Asistente.
+     */
+    function conectada(host) {
+      clearTimeout(tMudanza);
+      if (host === location.host.toLowerCase() || instalado()) return;
+      let malas = 0;
+      const revisar = () => probar(location.host, (ok) => {
+        if (ok) return;
+        const foco = document.activeElement;
+        const ocupado = document.hidden || !$('#asistente').hidden || (foco && /^(INPUT|TEXTAREA|SELECT)$/.test(foco.tagName));
+        if (++malas >= 2 && !ocupado && conocida === host && ws) mudarse(host, porNombre ? '&sin-local=1' : '');
+        else tMudanza = setTimeout(revisar, 4000);
       });
+      tMudanza = setTimeout(revisar, 3000);
     }
 
     /** El nombre fijo de la tele, si se conoce ("umbral-7f3a.local"). */
@@ -167,7 +355,7 @@
       return leer('umbral-fija').replace(/:\d+$/, '');
     }
 
-    return { estado, fallo, nombre };
+    return { estado, lista, conectada, nombre };
   })();
 
   function linea(texto, tipo) {
@@ -731,7 +919,15 @@
         parar('tele');
       }
 
-      return { empezar, parar, abierta, error, terminada, activa: () => !!id && !porCerrar };
+      /** Se cortó la conexión: esa sesión de voz ya no existe. Dice si había una. */
+      function cortada() {
+        if (!id) return false;
+        if (porCerrar) olvidar();
+        else parar('error');
+        return true;
+      }
+
+      return { empezar, parar, abierta, error, terminada, cortada, activa: () => !!id && !porCerrar };
     })();
 
     function hablar() {
@@ -880,7 +1076,17 @@
       aviso(ok ? 'Copiado.' : 'Mantén apretado el texto para copiarlo.');
     }));
 
-    return { respuesta, progreso, diagnostico, vozLista: vivo.abierta, vozError: vivo.error, vozFin: vivo.terminada };
+    /** La tele se desconectó: lo que estaba por contestar ya no va a llegar. */
+    function sinTele() {
+      const hablaba = vivo.cortada();
+      if (!hablaba && !pendiente) return;
+      pendiente = '';
+      clearTimeout(espera);
+      if (capa.hidden) aviso('Se cortó la conexión con la tele. Pídeselo de nuevo al Asistente.');
+      else mostrarResultado('Se cortó la conexión con la tele. Pídeselo de nuevo.', true);
+    }
+
+    return { respuesta, progreso, diagnostico, sinTele, vozLista: vivo.abierta, vozError: vivo.error, vozFin: vivo.terminada };
   })();
 
   /* ---------- teclado: lo que se escribe aparece al tiro en la tele ---------- */
@@ -1258,8 +1464,10 @@
     const q = new URLSearchParams(location.search);
     const s = {
       readyState: 0,
+      close() { this.readyState = 3; },
       send(texto) {
         const m = JSON.parse(texto);
+        if (m.t === 'ping') setTimeout(() => this.emitir({ t: 'pong' }), 20);
         if (m.t === 'vincular') setTimeout(() => this.emitir({ t: 'estado', ...est, avanzado: 'esperando' }), 400);
         if (m.t === 'adb-activar') {
           setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'permiso' }), 300);
