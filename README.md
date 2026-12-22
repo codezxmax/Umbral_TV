@@ -27,7 +27,7 @@
 - 📺 **Reúne todo en un menú**: tus apps, las entradas HDMI y los ajustes, con el clima de tu ciudad.
 - ⚙️ **Configuración propia**: Wi-Fi, Bluetooth, volumen y apps en un panel a la derecha, también encima de lo que estés viendo.
 - ▶️ **Continuar viendo**: vuelve a lo último que viste con un botón.
-- 📱 **Se maneja desde el celular**, Android o iPhone, escaneando un código QR. Sin instalar nada, y con el Asistente de Google a mano.
+- 📱 **Se maneja desde el celular**, Android o iPhone, escaneando un código QR. Sin instalar nada, y con el Asistente de Google a mano. Se acomoda a celulares chicos, plegables y tablets, también de lado.
 - 🔑 **Escribe por ti los códigos de perfil**, por ejemplo el PIN de un perfil de Netflix.
 - 🌄 **Modo AFK**: paisajes, el clima, cuándo llueve y frases motivadoras cuando nadie usa la tele.
 - 🔄 **Se actualiza solo**, sin preguntar, apenas sale una versión nueva.
@@ -58,15 +58,21 @@ Copia [`umbral.apk`](https://github.com/codezxmax/Umbral_TV/releases/latest/down
   <img src="docs/control-celular.png" width="88%" alt="Control remoto en el celular: cruz, teclado y control de apps">
 </p>
 
+<p align="center">
+  <img src="docs/control-horizontal.png" width="72%" alt="El control con el celular de lado: la cruz a la izquierda y los botones a la derecha">
+</p>
+
 1. En la tele, entra a **Sistema › Control remoto**. Aparece un código QR.
 2. **Escanéalo con la cámara del celular.** Se abre el control en el navegador; el celular tiene que estar en el mismo wifi que la tele.
 3. Para tenerlo a mano, agrégalo a la pantalla de inicio: en iPhone con *Compartir › Agregar a inicio*, y en Android con *⋮ › Agregar a la pantalla principal*.
+
+⚡ **Abre al instante:** la página del control queda guardada en el celular, así que abre aunque el Wi-Fi ande lento, y se renueva sola cuando Umbral TV se actualiza.
 
 🧭 **Dirección fija:** la tele también responde a un nombre que no cambia, como `umbral-7f3a.local` (aparece en la ventana del QR y en *Configuración › Control desde el celular*). El control se pasa solo a ese nombre, así que sigue funcionando aunque la tele se cambie de Wi-Fi o le toque otra IP, sin escanear el QR de nuevo. Funciona en iPhone y en Android con el sistema al día; si el celular no reconoce el nombre, el control sigue con la IP. El celular tiene que estar en la misma red que la tele, y sin VPN.
 
 | Pestaña | Qué tiene |
 | --- | --- |
-| 🎮 **Control** | Cruz o touchpad, Atrás, Inicio, Menú, reproducción, volumen, números, Asistente de Google y Buscar. Las flechas y el volumen se repiten si los mantienes apretados. |
+| 🎮 **Control** | Cruz o touchpad, Atrás, Inicio, Menú, reproducción, volumen, números, Asistente de Google y Buscar. Las flechas, el volumen, adelantar y retroceder se pueden mantener apretados, como en el control físico. |
 | ⌨️ **Teclado** | Lo que escribes aparece al instante en la tele, con sugerencias de lo que ya buscaste y textos guardados, como un correo. |
 | 🧩 **Apps** | Abre cualquier app de la tele, o un enlace de YouTube u otra página. |
 | 🔑 **Perfiles** | Guarda el código de un perfil y la tele lo escribe sola cuando lo pide. |
@@ -93,9 +99,11 @@ Para moverte y escribir **dentro de Netflix, YouTube y las demás apps**, activa
 
 Sin ninguna de las dos igual funcionan las apps, los enlaces, el volumen, la reproducción y el menú de Umbral TV.
 
-### ⚡ Velocidad de la tele
+### ⚡ Velocidad
 
-Con el control por depuración activo, en *Ajustes › Velocidad de la tele* eliges las animaciones de todo el sistema: **Normal**, **Rápida** (el doble de rápido) o **Al instante**. `instalar.bat` las deja en Rápida.
+- **Respuesta del control:** *Ajustes › Velocidad* muestra en cuántos milisegundos te contesta la tele. Bajo 100 ms casi no se nota.
+- **Animaciones de la tele:** con el control por depuración activo, ahí mismo eliges las de todo el sistema: **Normal**, **Rápida** (el doble de rápido) o **Al instante**. `instalar.bat` las deja en Rápida.
+- **Menú de Umbral TV:** mide cuánto demora esa tele en dibujar cada movimiento y, si le cuesta, pasa solo a un modo liviano, sin animaciones ni brillos.
 
 <p align="center">
   <img src="docs/control-remoto.jpg" width="70%" alt="Código QR del control remoto en la tele">
@@ -155,6 +163,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 
 - Umbral TV no tiene cuentas ni publicidad. Solo se conecta a internet para buscar actualizaciones (GitHub), el clima (Open-Meteo, al que solo le pasa tu ciudad) y las fotos del modo AFK (Wikimedia Commons).
 - El control del celular funciona solo dentro de tu red y pide el código del QR. *Nuevo código* desconecta a todos los celulares que lo tenían.
+- El celular guarda la página del control y la lista de apps de la tele, para abrir al instante. Lo que escribes y los códigos de perfil quedan solo en la tele.
 - La tele anuncia su nombre fijo (`umbral-….local`) solo dentro de tu red, como lo hacen las impresoras y los parlantes. Ese nombre no abre nada sin el código del QR.
 - El control por depuración solo manda teclas y texto a la tele, instala las versiones nuevas de Umbral TV (Android exige que vengan con la misma firma) y hace lo que le pidas en la configuración: cambiar la velocidad de las animaciones, conectar el Wi-Fi, prender o apagar el Wi-Fi y el Bluetooth, darle a Umbral TV los permisos que le faltan o reiniciar la tele. Su llave queda en la carpeta privada de la app.
 - Mientras el control por depuración está activo, Umbral TV se da permiso para cambiar ajustes del sistema, solo para volver a prender la depuración si la tele la apaga sola. Nunca apaga nada; si desactivas el control en el celular, deja de hacerlo.
@@ -173,6 +182,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 | `Ajustes` y `PanelActivity` | La configuración: Wi-Fi, Bluetooth, volumen, espacio y datos de la tele. Encima de otra app se abre como un panel transparente. |
 | `UmbralService` | Muestra el inicio de sesión al encender, toma el botón Inicio y revisa actualizaciones, clima y fotos. |
 | `ServidorRemoto` y `Acciones` | Entregan el control al celular y cumplen lo que pide: teclas, texto, apps, perfiles y ajustes. |
+| `Mantener` y `SabeMantener` | Repiten las teclas que se mantienen apretadas en el celular, las sueltan si se corta la red y averiguan si el control de Google de esa tele sabe dejarlas apretadas. |
 | `Voz` y `Audio` | Dicen lo que le pides al Asistente con la voz de la tele, para dictárselo por el control de Google. |
 | `NombreLocal` | Contesta el nombre fijo de la tele en la red (mDNS), para que el celular la encuentre aunque cambie de Wi-Fi o de IP. |
 | `ControlTV` | Se vincula con el servicio de control remoto de Android TV para usar el teclado y las flechas en cualquier app. |
@@ -195,6 +205,7 @@ Si la tele no permite ninguna de las dos, Android pide confirmar con **Instalar*
 - **El celular no abre el control:** revisa que esté en el mismo wifi que la tele. La ventana del QR muestra otras direcciones para probar.
 - **La depuración se apaga sola:** algunas teles la apagan al apagarse, al instalar algo o sin razón. Umbral TV recuerda cómo estaba cuando funcionaba y la vuelve a prender sola. Si la tele además olvida el permiso, Umbral TV no te sorprende con el aviso: espera a que toques **Reintentar** en *Ajustes › Control de apps*. Al aceptar, marca **Permitir siempre**. Con el control de Google vinculado, la depuración es opcional: solo sirve para que las actualizaciones se instalen sin preguntar.
 - **El Asistente no aparece en la tele:** vincula el control de Google (*Ajustes › Control de apps › Vinculando la tele*), para que la tele le dicte lo que pides. Si igual no aparece, copia el **Diagnóstico de la tele** de la hoja del Asistente.
+- **El control del celular responde lento:** mira *Ajustes › Velocidad* en el celular. Sobre 200 ms, el Wi-Fi está demorando las teclas: acerca la tele o el celular al router, o usa la red de 5 GHz en los dos.
 - **El control del celular se desconecta:** vuelve solo en unos segundos y manda lo último que tocaste. Si dice «La tele no contesta», revisa que esté prendida y que el celular esté en el mismo Wi-Fi, sin VPN. Solo hay que escanear el QR de nuevo si dice que el código cambió.
 - **La tele se cambió de Wi-Fi y el control quedó desconectado:** pon el celular en la misma red que la tele y espera unos segundos; vuelve solo por la dirección fija. Si tu celular no reconoce nombres `.local` (o tiene una VPN activa), escanea el QR otra vez.
 - **Al salir de una app aparece el inicio antiguo:** abre `instalar.bat` otra vez y acepta desactivar el inicio antiguo.

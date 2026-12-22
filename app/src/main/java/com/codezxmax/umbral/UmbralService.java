@@ -63,9 +63,9 @@ public class UmbralService extends AccessibilityService {
     private static final int MAX_RETRIES = 3;
     private static final long REVISAR_MS = 2 * 60 * 1000L;
 
-    private final Set<String> otherHomes = new HashSet<>();   // "paquete/clase" de otros inicios
-    private final Set<String> allowed = new HashSet<>();
-    private final Set<String> keyboards = new HashSet<>();
+    private volatile Set<String> otherHomes = new HashSet<>();   // "paquete/clase" de otros inicios
+    private volatile Set<String> allowed = new HashSet<>();
+    private volatile Set<String> keyboards = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String previous;
     private volatile Set<String> lanzables = new HashSet<>();   // apps de la lista de apps (para "Continuar")
@@ -82,11 +82,14 @@ public class UmbralService extends AccessibilityService {
     /** Ventana que se ve ahora, "paquete/clase". */
     private volatile String ventana = "";
     /** Últimos cambios de ventana (para el diagnóstico del Asistente). */
-    private final ArrayDeque<String> ventanas = new ArrayDeque<>();
+    private final ArrayDeque<Object[]> ventanas = new ArrayDeque<>();
     private static final long ASISTENTE_MS = 90_000;
     private static final long ASISTENTE_ESPERA_MS = 8_000;
     /** Últimas teclas especiales del control (no de escribir): para saber qué manda el botón del Asistente. */
     private final ArrayDeque<String> teclas = new ArrayDeque<>();
+    /** Lo que demoran las últimas teclas en llegar hasta aquí: Android se las muestra a este servicio antes que a la app. */
+    private final int[] demoras = new int[30];
+    private int nDemoras;
 
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override
@@ -99,13 +102,28 @@ public class UmbralService extends AccessibilityService {
             } else {
                 pantallaEncendida = true;
                 if (acciones != null) acciones.pantalla(true);
+                if (Store.isLocked(c)) show(MainActivity.EXTRA_LOCK, true);   // primero lo que se ve
                 // Si una versión anterior dejó activado el inicio de Google para el Asistente, se desactiva.
                 if (Store.inicioPrestado(c) != null && acciones != null) acciones.devolverInicioLuego();
-                refresh();
-                if (Store.isLocked(c)) show(MainActivity.EXTRA_LOCK, true);
+                refrescarLuego();
                 handler.post(revisar);
             }
         }
+    };
+
+    /** Se instaló, actualizó o borró una app (llegan varios avisos seguidos: se espera a que terminen). */
+    private final BroadcastReceiver paquetes = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            Apps.clearCache();
+            handler.removeCallbacks(appsNuevas);
+            handler.postDelayed(appsNuevas, 1500);
+        }
+    };
+
+    private final Runnable appsNuevas = () -> {
+        refrescarLuego();
+        if (acciones != null) acciones.appsCambiaron();
     };
 
     /** Con la tele prendida: versión nueva, clima y fotos (cada uno decide si ya toca pedirlo). */
@@ -164,8 +182,18 @@ public class UmbralService extends AccessibilityService {
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, f, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(screen, f);
+        IntentFilter fp = new IntentFilter();
+        fp.addAction(Intent.ACTION_PACKAGE_ADDED);
+        fp.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        fp.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        fp.addDataScheme("package");
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screen, f, Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(paquetes, fp, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(screen, f);
+            registerReceiver(paquetes, fp);
+        }
         registered = true;
         // El control del celular nunca debe tumbar el servicio que cuida el PIN.
         try {
@@ -252,8 +280,15 @@ public class UmbralService extends AccessibilityService {
     /** Botón Inicio del control: abre Umbral. */
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && teclaEspecial(event.getKeyCode())) {
-            anotarTecla(event);
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            int demora = (int) Math.min(9999, SystemClock.uptimeMillis() - event.getEventTime());
+            synchronized (demoras) {
+                demoras[nDemoras++ % demoras.length] = demora;
+            }
+            if (acciones != null) acciones.llegoTecla(event.getKeyCode(), event.getEventTime());
+            if (teclaEspecial(event.getKeyCode())) anotarTecla(event);
+        } else if (event.getAction() == KeyEvent.ACTION_UP && acciones != null) {
+            acciones.seSolto(event.getKeyCode(), event.getEventTime(), event.getEventTime() - event.getDownTime());
         }
         if (event.getKeyCode() != KeyEvent.KEYCODE_HOME) return false;
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
@@ -272,15 +307,18 @@ public class UmbralService extends AccessibilityService {
         handler.removeCallbacks(check);
         handler.removeCallbacks(trasAsistente);
         handler.removeCallbacks(revisar);
+        handler.removeCallbacks(appsNuevas);
         if (acciones != null) {
             acciones.detener();
             acciones = null;
         }
         if (registered) {
-            try {
-                unregisterReceiver(screen);
-            } catch (IllegalArgumentException ignored) {
-                // ya no estaba
+            for (BroadcastReceiver r : new BroadcastReceiver[]{screen, paquetes}) {
+                try {
+                    unregisterReceiver(r);
+                } catch (IllegalArgumentException ignored) {
+                    // ya no estaba
+                }
             }
             registered = false;
         }
@@ -290,7 +328,8 @@ public class UmbralService extends AccessibilityService {
     /* ---------- para el control desde el celular (se llaman desde otros hilos) ---------- */
 
     void irAlInicio() {
-        handler.post(() -> show(currentExtra(), true));
+        if (MainActivity.alInicio()) return;
+        handler.postAtFrontOfQueue(() -> show(currentExtra(), true));
     }
 
     /**
@@ -394,9 +433,8 @@ public class UmbralService extends AccessibilityService {
     }
 
     private void anotar(String pkg, String clase) {
-        String linea = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(new Date()) + " " + pkg + "/" + clase;
         synchronized (ventanas) {
-            ventanas.addLast(linea);
+            ventanas.addLast(new Object[]{System.currentTimeMillis(), pkg + "/" + clase});
             while (ventanas.size() > 14) ventanas.removeFirst();
         }
     }
@@ -424,9 +462,23 @@ public class UmbralService extends AccessibilityService {
 
     /** Últimos cambios de ventana, con la hora. */
     List<String> ultimasVentanas() {
+        SimpleDateFormat hora = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
+        List<String> l = new ArrayList<>();
         synchronized (ventanas) {
-            return new ArrayList<>(ventanas);
+            for (Object[] v : ventanas) l.add(hora.format(new Date((Long) v[0])) + " " + v[1]);
         }
+        return l;
+    }
+
+    /** Lo que demoran las teclas de la tele en llegar a este servicio: la del medio y la peor. "" si no hay ninguna. */
+    String demoraTeclas() {
+        int[] d;
+        synchronized (demoras) {
+            d = Arrays.copyOf(demoras, Math.min(nDemoras, demoras.length));
+        }
+        if (d.length == 0) return "";
+        Arrays.sort(d);
+        return d[d.length / 2] + " ms (peor " + d[d.length - 1] + ")";
     }
 
     /** Inicios de Google instalados y si están activos (para el diagnóstico). */
@@ -449,8 +501,21 @@ public class UmbralService extends AccessibilityService {
         return "android".equals(pkg) || "com.android.systemui".equals(pkg) || keyboards.contains(pkg);
     }
 
+    /** Lo mismo que refresh(), sin hacer esperar a la pantalla ni a las teclas: le pregunta a Android por todas las apps. */
+    private void refrescarLuego() {
+        Thread t = new Thread(() -> {
+            try {
+                refresh();
+            } catch (RuntimeException ignorado) {
+                // queda lo que se sabía
+            }
+        }, "umbral-refrescar");
+        t.setDaemon(true);
+        t.start();
+    }
+
     /** Recalcula qué otros inicios hay instalados y qué ventanas se permiten sobre el bloqueo. */
-    private void refresh() {
+    private synchronized void refresh() {
         PackageManager pm = getPackageManager();
 
         // Apps que se abren desde la lista de apps (como "TV" o las entradas HDMI de algunas
@@ -462,24 +527,26 @@ public class UmbralService extends AccessibilityService {
         }
         lanzables = launchable;
 
-        otherHomes.clear();
+        Set<String> inicios = new HashSet<>();
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         for (ResolveInfo ri : pm.queryIntentActivities(home, 0)) {
             ActivityInfo ai = ri.activityInfo;
             if (ai.packageName.equals(getPackageName()) || launchable.contains(ai.packageName)) continue;
             String cls = ai.targetActivity != null ? ai.targetActivity : ai.name;
-            otherHomes.add(ai.packageName + "/" + cls);
+            inicios.add(ai.packageName + "/" + cls);
         }
+        otherHomes = inicios;
 
-        keyboards.clear();
+        Set<String> teclados = new HashSet<>();
         String ime = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
         ComponentName imeName = ime != null ? ComponentName.unflattenFromString(ime) : null;
-        if (imeName != null) keyboards.add(imeName.getPackageName());
+        if (imeName != null) teclados.add(imeName.getPackageName());
+        keyboards = teclados;
 
-        allowed.clear();
-        allowed.addAll(ALWAYS_ALLOWED);
-        allowed.addAll(keyboards);
-        allowed.add(getPackageName());
+        Set<String> permitidas = new HashSet<>(ALWAYS_ALLOWED);
+        permitidas.addAll(teclados);
+        permitidas.add(getPackageName());
+        allowed = permitidas;
     }
 
     /** ¿Está activado este servicio en Ajustes > Accesibilidad? */

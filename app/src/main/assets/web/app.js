@@ -28,6 +28,7 @@
   const yes = (v) => v === true || v === 'true';
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const tiene = (m) => typeof B[m] === 'function';
+  const poner = (e, texto) => { if (e.textContent !== texto) e.textContent = texto; };   // si no cambió, no se redibuja
 
   const ICON = {
     del: '<path d="M9 6h11v12H9l-6-6z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/>',
@@ -137,17 +138,17 @@
     const time = fmtTime.format(d);
     const day = fmtDate.format(d);
     const date = day.charAt(0).toUpperCase() + day.slice(1);
-    $$('[data-clock]').forEach((e) => { if (e.textContent !== time) e.textContent = time; });
-    $$('[data-date]').forEach((e) => { if (e.textContent !== date) e.textContent = date; });
+    $$('[data-clock]').forEach((e) => poner(e, time));
+    $$('[data-date]').forEach((e) => poner(e, date));
   }
 
   function applyName() {
     const name = (st.name || '').trim();
-    $$('[data-name]').forEach((e) => { e.textContent = name; });
-    $$('[data-initial]').forEach((e) => { e.textContent = (name.charAt(0) || '·').toUpperCase(); });
-    $$('[data-version]').forEach((e) => { e.textContent = st.version ? `Umbral TV ${st.version}` : ''; });
+    $$('[data-name]').forEach((e) => poner(e, name));
+    $$('[data-initial]').forEach((e) => poner(e, (name.charAt(0) || '·').toUpperCase()));
+    $$('[data-version]').forEach((e) => poner(e, st.version ? `Umbral TV ${st.version}` : ''));
     $$('[data-avatar]').forEach((e) => { if (!e.firstChild) e.innerHTML = AVATAR.replace(/av-([fc])/g, `av-$1-${++idSvg}`); });
-    $('#lock-hint').textContent = `Ingresa los ${st.pinLength} dígitos para desbloquear`;
+    poner($('#lock-hint'), `Ingresa los ${st.pinLength} dígitos para desbloquear`);
   }
 
   function renderClima() {
@@ -739,18 +740,20 @@
     focus(defaultFocus());
   }
 
+  /** Enfoca y deja a la vista. Primero mide y después cambia, para que la tele calcule la página una sola vez. */
   function focus(el) {
     if (!el) return;
+    const enPanel = !!AJ && AJ.contiene(el);
+    const carrusel = enPanel ? null : el.closest('.carrusel');
+    const x = carrusel ? destinoX(carrusel, el) : null;
+    const y = enPanel ? AJ.destino(el) : destinoY(el);
     el.focus({ preventScroll: true });
-    if (AJ && AJ.contiene(el)) { AJ.revelar(el); return; }
-    revealX(el);
-    reveal(el);
+    if (x !== null) carrusel.scrollLeft = x;
+    if (y !== null) (enPanel ? AJ.caja() : $('#home-scroll')).scrollTop = y;
   }
 
-  /** En el carrusel de apps, corre la fila para que la app enfocada quede a la vista. */
-  function revealX(el) {
-    const c = el.closest('.carrusel');
-    if (!c) return;
+  /** En el carrusel de apps, hasta dónde correr la fila para que la app enfocada quede a la vista. null: ya se ve. */
+  function destinoX(c, el) {
     const cr = c.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const margen = cr.width * 0.08;
@@ -758,12 +761,13 @@
     if (r.left < cr.left + margen) x = c.scrollLeft - (cr.left + margen - r.left) - cr.width * 0.04;
     else if (r.right > cr.right - margen) x = c.scrollLeft + (r.right - (cr.right - margen)) + cr.width * 0.04;
     if (!el.previousElementSibling) x = 0;
-    if (x !== null) c.scrollTo({ left: Math.max(0, x), behavior: 'auto' });
+    return x === null ? null : Math.max(0, x);
   }
 
-  function reveal(el) {
+  /** Lo mismo hacia arriba y abajo, en el menú. */
+  function destinoY(el) {
     const sc = $('#home-scroll');
-    if (!sc.contains(el)) return;
+    if (!sc.contains(el)) return null;
     const s = sc.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const row = el.closest('.row, .hero, .bar, #notices');
@@ -777,7 +781,7 @@
     if (el.closest('.bar, #notices') || (row && row.id === 'hero')) y = 0;
     else if (top < s.top + pad) y = sc.scrollTop + (top - s.top - pad);
     else if (r.bottom > s.bottom - pad) y = sc.scrollTop + (r.bottom - s.bottom + pad);
-    if (y !== null) sc.scrollTo({ top: Math.max(0, y), behavior: 'auto' });
+    return y === null ? null : Math.max(0, y);
   }
 
   function move(dir) {
@@ -852,6 +856,75 @@
     goTop();
   }
 
+  /* ---------- a la velocidad de cada tele ---------- */
+
+  // Mide cuánto demora esta tele en dibujar cada movimiento. Si le cuesta, el menú pasa solo al modo liviano (sin
+  // animaciones ni brillos difusos) para que el foco llegue al tiro. Lo recuerda hasta la próxima versión.
+  const RITMO = (() => {
+    const CLAVE = 'umbral-liviano';
+    const LENTO_MS = 55;
+    const CUANTAS = 12;
+    let medidas = [];
+    let liviano = false;
+    let pintando = false;
+    let corriendo = false;
+
+    function aplicar(si) {
+      liviano = si;
+      document.documentElement.classList.toggle('liviano', si);
+    }
+
+    try { if (st.version && localStorage.getItem(CLAVE) === st.version) aplicar(true); } catch (e) { /* sin memoria */ }
+
+    function anotar(ms) {
+      medidas.push(ms);
+      if (medidas.length < CUANTAS) return;
+      medidas.sort((a, b) => a - b);
+      const medio = Math.round(medidas[CUANTAS >> 1]);
+      medidas = [];
+      if (!liviano && medio > LENTO_MS) {
+        aplicar(true);
+        try { localStorage.setItem(CLAVE, st.version); } catch (e) { /* sin memoria */ }
+      }
+      if (tiene('ritmo')) B.ritmo(medio, liviano);
+    }
+
+    /** Con una flecha mantenida no hay animaciones: cada paso reemplaza al anterior. */
+    function correr(si) {
+      corriendo = si;
+      document.documentElement.classList.toggle('corriendo', si);
+    }
+
+    return {
+      solto: () => { if (corriendo) correr(false); },
+      /** Con una flecha mantenida: false si el movimiento anterior todavía no se dibuja. Así nunca queda atrasada. */
+      libre: () => !pintando,
+      /** Un movimiento que empezó con la tecla e; repite: la tecla seguía apretada. */
+      mide(e, repite) {
+        const ahora = performance.now();
+        const desde = e.timeStamp > 0 && e.timeStamp <= ahora && ahora - e.timeStamp < 3000 ? e.timeStamp : ahora;
+        if (repite !== corriendo) correr(repite);
+        pintando = true;
+        requestAnimationFrame(() => {
+          setTimeout(() => { pintando = false; }, 0);
+          if (!repite) requestAnimationFrame(() => anotar(performance.now() - desde));
+        });
+      },
+    };
+  })();
+
+  // No todos los WebView marcan las repeticiones (e.repeat): también lo es la misma tecla otra vez sin haberse soltado.
+  let apretada = 0;
+  let apretadaHora = 0;
+
+  function sigueApretada(e) {
+    const hora = performance.now();
+    const sigue = e.repeat || (apretada === e.keyCode && hora - apretadaHora < 700);
+    apretada = e.keyCode;
+    apretadaHora = hora;
+    return sigue;
+  }
+
   const ARROWS = { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down' };
   const ARROW_CODES = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
 
@@ -860,7 +933,14 @@
     if (despertar()) { e.preventDefault(); return; }
 
     const dir = ARROWS[e.key] || ARROW_CODES[e.keyCode];
-    if (dir) { e.preventDefault(); move(dir); return; }
+    if (dir) {
+      e.preventDefault();
+      const repite = sigueApretada(e);
+      if (repite && !RITMO.libre()) return;
+      RITMO.mide(e, repite);
+      move(dir);
+      return;
+    }
 
     // Contraseña del Wi-Fi con un teclado de verdad (USB o Bluetooth)
     if (AJ && AJ.escribiendo() && !modal && $('#remoto').hidden) {
@@ -886,6 +966,11 @@
       e.preventDefault();
       back();
     }
+  });
+
+  document.addEventListener('keyup', () => {
+    apretada = 0;
+    RITMO.solto();
   });
 
   /** Tras unos minutos sin tocar el control en Umbral TV, entra el modo AFK. */

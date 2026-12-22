@@ -59,6 +59,11 @@ public final class Inyector {
             System.exit(1);
             return;
         }
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (Throwable ignorado) {
+            // con la prioridad normal funciona igual
+        }
         System.out.println("UMBRAL-INYECTOR-LISTO");
         System.out.flush();
 

@@ -58,7 +58,7 @@ public final class Bridge {
 
     @JavascriptInterface
     public String apps() {
-        return Apps.list(activity).toString();
+        return Apps.lista(activity);
     }
 
     @JavascriptInterface
@@ -107,6 +107,12 @@ public final class Bridge {
     @JavascriptInterface
     public void openAccessibility() {
         if (!Store.isLocked(activity)) activity.openSystemScreen(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+    }
+
+    /** La página cuenta cuánto demora en dibujar cada movimiento, y si tuvo que pasar al modo liviano. */
+    @JavascriptInterface
+    public void ritmo(int ms, boolean liviano) {
+        MainActivity.ritmo = ms + " ms por movimiento" + (liviano ? " (modo liviano)" : "");
     }
 
     /** Clima guardado (Open-Meteo), o "null". */

@@ -103,6 +103,7 @@ final class ControlAdb {
         vivo = true;
         hilo = new Thread(this::bucle, "umbral-control-adb");
         hilo.setDaemon(true);
+        hilo.setPriority(Thread.MAX_PRIORITY);   // manda las teclas
         hilo.start();
     }
 
@@ -173,6 +174,11 @@ final class ControlAdb {
     boolean tecla(int codigo) {
         if (!usable()) return false;
         return cola.offer(new Orden(codigo, null, null));
+    }
+
+    /** Teclas que todavía no salen: si se juntan, la tele no alcanza a seguir el ritmo. */
+    int pendientes() {
+        return cola.size();
     }
 
     /** Escribe texto en el campo enfocado. */

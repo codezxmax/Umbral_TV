@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
+import android.os.Build;
 import android.util.LruCache;
 
 import org.json.JSONArray;
@@ -27,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Apps instaladas, entradas del TV (HDMI, AV) e imágenes para la interfaz. */
 final class Apps {
@@ -40,8 +42,29 @@ final class Apps {
 
     private Apps() { }
 
+    private static final AtomicInteger CAMBIOS = new AtomicInteger();
+    private static volatile String lista;
+
     static void clearCache() {
+        CAMBIOS.incrementAndGet();
+        lista = null;
         IMAGES.evictAll();
+    }
+
+    /**
+     * La lista de apps en JSON. Leer el nombre de cada una toma cientos de milisegundos en la tele, así que se guarda
+     * armada hasta que se instale o se borre algo (clearCache).
+     */
+    static String lista(Context c) {
+        String l = lista;
+        return l != null ? l : armarLista(c);
+    }
+
+    static String armarLista(Context c) {
+        int antes = CAMBIOS.get();
+        String l = list(c).toString();
+        if (antes == CAMBIOS.get()) lista = l;
+        return l;
     }
 
     /** Apps que se pueden abrir, ordenadas por nombre. Primero las hechas para TV. */
@@ -118,11 +141,43 @@ final class Apps {
         String key = (banner ? "b:" : "i:") + pkg;
         byte[] cached = IMAGES.get(key);
         if (cached != null) return cached;
-        byte[] guardado = leerDeDisco(c, pkg, banner);
+        File f = archivo(c, pkg, banner ? "b_" : "i_", ".png");
+        byte[] guardado = leerDeDisco(f);
         if (guardado != null) {
             IMAGES.put(key, guardado);
             return guardado;
         }
+        Drawable d = dibujo(c, pkg, banner);
+        if (d == null) return null;
+        byte[] png = comprimir(d, banner ? 640f : 256f, banner, Bitmap.CompressFormat.PNG, 100);
+        IMAGES.put(key, png);
+        guardarEnDisco(f, (banner ? "b_" : "i_") + pkg + "_", png);
+        return png;
+    }
+
+    /** El ícono para el control del celular: del tamaño en que se ve ahí y en WebP, unas diez veces más liviano. */
+    static byte[] iconoCelular(Context c, String pkg) {
+        String key = "c:" + pkg;
+        byte[] cached = IMAGES.get(key);
+        if (cached != null) return cached;
+        File f = archivo(c, pkg, "c_", ".webp");
+        byte[] img = leerDeDisco(f);
+        if (img == null) {
+            Drawable d = dibujo(c, pkg, false);
+            if (d == null) return null;
+            img = comprimir(d, 144f, false, webp(), 88);
+            guardarEnDisco(f, "c_" + pkg + "_", img);
+        }
+        IMAGES.put(key, img);
+        return img;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Bitmap.CompressFormat webp() {
+        return Build.VERSION.SDK_INT >= 30 ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
+    }
+
+    private static Drawable dibujo(Context c, String pkg, boolean banner) {
         PackageManager pm = c.getPackageManager();
         Drawable d = null;
         try {
@@ -138,28 +193,23 @@ final class Apps {
         } catch (PackageManager.NameNotFoundException | RuntimeException e) {
             return null;
         }
-        if (d == null) return null;
-        byte[] png = toPng(d, banner);
-        IMAGES.put(key, png);
-        guardarEnDisco(c, pkg, banner, png);
-        return png;
+        return d;
     }
 
     /* Copia en disco de cada ícono y banner: al volver a abrir la app, el menú aparece al tiro
        sin tener que dibujarlos de nuevo. Se renueva cuando la app se actualiza. */
 
-    private static File archivo(Context c, String pkg, boolean banner) {
+    private static File archivo(Context c, String pkg, String prefijo, String sufijo) {
         long version;
         try {
             version = c.getPackageManager().getPackageInfo(pkg, 0).lastUpdateTime;
         } catch (PackageManager.NameNotFoundException | RuntimeException e) {
             return null;
         }
-        return new File(new File(c.getCacheDir(), "iconos"), (banner ? "b_" : "i_") + pkg + "_" + version + ".png");
+        return new File(new File(c.getCacheDir(), "iconos"), prefijo + pkg + "_" + version + sufijo);
     }
 
-    private static byte[] leerDeDisco(Context c, String pkg, boolean banner) {
-        File f = archivo(c, pkg, banner);
+    private static byte[] leerDeDisco(File f) {
         if (f == null || !f.isFile()) return null;
         try {
             return Certificado.leer(f);
@@ -168,12 +218,10 @@ final class Apps {
         }
     }
 
-    private static void guardarEnDisco(Context c, String pkg, boolean banner, byte[] png) {
-        File f = archivo(c, pkg, banner);
+    private static void guardarEnDisco(File f, String prefijo, byte[] png) {
         if (f == null) return;
         File dir = f.getParentFile();
         if (dir == null || (!dir.isDirectory() && !dir.mkdirs())) return;
-        String prefijo = (banner ? "b_" : "i_") + pkg + "_";
         File[] viejos = dir.listFiles((d, n) -> n.startsWith(prefijo) && !n.equals(f.getName()));
         if (viejos != null) for (File v : viejos) v.delete();
         File tmp = new File(dir, f.getName() + ".tmp");
@@ -185,21 +233,21 @@ final class Apps {
         }
     }
 
-    private static byte[] toPng(Drawable d, boolean banner) {
+    private static byte[] comprimir(Drawable d, float maximo, boolean banner, Bitmap.CompressFormat formato, int calidad) {
         int w = d.getIntrinsicWidth();
         int h = d.getIntrinsicHeight();
         if (w <= 0 || h <= 0) {
             w = banner ? 320 : 192;
             h = banner ? 180 : 192;
         }
-        float scale = Math.min(1f, (banner ? 640f : 256f) / Math.max(w, h));
+        float scale = Math.min(1f, maximo / Math.max(w, h));
         w = Math.max(1, Math.round(w * scale));
         h = Math.max(1, Math.round(h * scale));
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         d.setBounds(0, 0, w, h);
         d.draw(new Canvas(bmp));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        bmp.compress(formato, calidad, out);
         bmp.recycle();
         return out.toByteArray();
     }

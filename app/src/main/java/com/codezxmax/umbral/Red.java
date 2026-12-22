@@ -22,13 +22,14 @@ final class Red {
 
     /** IPv4 de la red que Android usa ahora (wifi o cable). null si no hay red. */
     static String ipLocal(Context c) {
-        List<String> l = ips(c);
+        List<String> l = new ArrayList<>();
+        redActiva(c, l);
+        if (l.isEmpty()) l = ips(c);
         return l.isEmpty() ? null : l.get(0);
     }
 
-    /** Todas las IPv4 útiles: primero la de la red activa, después las demás (por si el celular está en otra). */
-    static List<String> ips(Context c) {
-        List<String> l = new ArrayList<>();
+    /** Las de la red que Android usa ahora. */
+    private static void redActiva(Context c, List<String> l) {
         try {
             ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
             Network n = cm != null ? cm.getActiveNetwork() : null;
@@ -39,6 +40,12 @@ final class Red {
         } catch (RuntimeException e) {
             // sin permiso o sin servicio: se usa la lista de interfaces
         }
+    }
+
+    /** Todas las IPv4 útiles: primero la de la red activa, después las demás (por si el celular está en otra). */
+    static List<String> ips(Context c) {
+        List<String> l = new ArrayList<>();
+        redActiva(c, l);
         String ip = ipInterfaces();
         if (ip != null && !l.contains(ip)) l.add(ip);
         try {

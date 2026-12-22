@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="es">
+<!-- La tele pone su versión donde dice {v}: así el celular guarda la página y la renueva solo cuando cambia. -->
+<html lang="es" data-v="{v}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
@@ -12,7 +13,7 @@
 <link rel="icon" href="img/marca.svg">
 <link rel="icon" sizes="192x192" href="icono-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="control.css">
+<link rel="stylesheet" href="control.css?v={v}">
 </head>
 <body>
 
@@ -33,48 +34,54 @@
       Para usar flechas y teclado en Netflix, YouTube y las demás apps, <b>activa el control de apps</b>.
     </button>
 
-    <div class="modo">
-      <button class="sel activo" id="modo-cruz">Cruz</button>
-      <button class="sel" id="modo-pad">Touchpad</button>
-    </div>
+    <div class="mando">
+      <div class="direcciones">
+        <div class="modo">
+          <button class="sel activo" id="modo-cruz" aria-label="Cruz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5h6V9h4.5v6H15v4.5H9V15H4.5V9H9z"/></svg><span>Cruz</span></button>
+          <button class="sel" id="modo-pad" aria-label="Touchpad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 13.5V5.6a1.6 1.6 0 0 1 3.2 0V10l4.5.9a2.2 2.2 0 0 1 1.8 2.4l-.5 4a3.6 3.6 0 0 1-3.6 3.2h-2.5a3.6 3.6 0 0 1-2.8-1.4l-3.4-4.2a1.5 1.5 0 0 1 2.2-2z"/></svg><span>Touchpad</span></button>
+        </div>
 
-    <div class="cruz" id="cruz">
-      <button class="flecha arriba" data-k="arriba" aria-label="Arriba"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
-      <button class="flecha izquierda" data-k="izquierda" aria-label="Izquierda"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <button class="ok" data-k="ok">OK</button>
-      <button class="flecha derecha" data-k="derecha" aria-label="Derecha"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-      <button class="flecha abajo" data-k="abajo" aria-label="Abajo"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
-    </div>
+        <div class="cruz" id="cruz">
+          <button class="flecha arriba" data-k="arriba" aria-label="Arriba"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+          <button class="flecha izquierda" data-k="izquierda" aria-label="Izquierda"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button class="ok" data-k="ok">OK</button>
+          <button class="flecha derecha" data-k="derecha" aria-label="Derecha"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button class="flecha abajo" data-k="abajo" aria-label="Abajo"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+        </div>
 
-    <div class="pad" id="pad" hidden>
-      <p>Desliza para moverte · Toca para elegir</p>
-    </div>
+        <div class="pad" id="pad" hidden>
+          <p>Desliza y deja el dedo quieto para seguir.<br>Toca para elegir.</p>
+        </div>
+      </div>
 
-    <div class="fila tres">
-      <button class="b" data-k="atras"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-2"/></svg>Atrás</button>
-      <button class="b" data-k="inicio"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg>Inicio</button>
-      <button class="b" data-k="menu"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg>Menú</button>
-    </div>
+      <div class="botonera">
+        <div class="fila tres">
+          <button class="b" data-k="atras"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-2"/></svg>Atrás</button>
+          <button class="b" data-k="inicio"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg>Inicio</button>
+          <button class="b" data-k="menu"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg>Menú</button>
+        </div>
 
-    <div class="fila medios">
-      <button class="b" data-k="anterior" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M7 6v12"/><path d="M18 6l-8 6 8 6z"/></svg></button>
-      <button class="b" data-k="retroceder" aria-label="Retroceder"><svg viewBox="0 0 24 24"><path d="M12 7l-6 5 6 5zM20 7l-6 5 6 5z"/></svg></button>
-      <button class="b grande" data-k="play" aria-label="Reproducir o pausar"><svg viewBox="0 0 24 24"><path d="M6 5l9 7-9 7z"/><path d="M17 6v12M20.5 6v12"/></svg></button>
-      <button class="b" data-k="adelantar" aria-label="Adelantar"><svg viewBox="0 0 24 24"><path d="M12 7l6 5-6 5zM4 7l6 5-6 5z"/></svg></button>
-      <button class="b" data-k="siguiente" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M17 6v12"/><path d="M6 6l8 6-8 6z"/></svg></button>
-    </div>
+        <div class="fila medios">
+          <button class="b" data-k="anterior" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M7 6v12"/><path d="M18 6l-8 6 8 6z"/></svg></button>
+          <button class="b" data-k="retroceder" aria-label="Retroceder"><svg viewBox="0 0 24 24"><path d="M12 7l-6 5 6 5zM20 7l-6 5 6 5z"/></svg></button>
+          <button class="b grande" data-k="play" aria-label="Reproducir o pausar"><svg viewBox="0 0 24 24"><path d="M6 5l9 7-9 7z"/><path d="M17 6v12M20.5 6v12"/></svg></button>
+          <button class="b" data-k="adelantar" aria-label="Adelantar"><svg viewBox="0 0 24 24"><path d="M12 7l6 5-6 5zM4 7l6 5-6 5z"/></svg></button>
+          <button class="b" data-k="siguiente" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M17 6v12"/><path d="M6 6l8 6-8 6z"/></svg></button>
+        </div>
 
-    <div class="fila volumen">
-      <button class="b" data-k="vol-" aria-label="Bajar volumen"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h4"/></svg></button>
-      <button class="b" data-k="silencio" aria-label="Silenciar"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg></button>
-      <button class="b" data-k="vol+" aria-label="Subir volumen"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 12h6M19 9v6"/></svg></button>
-    </div>
+        <div class="fila volumen">
+          <button class="b" data-k="vol-" aria-label="Bajar volumen"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h4"/></svg></button>
+          <button class="b" data-k="silencio" aria-label="Silenciar"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg></button>
+          <button class="b" data-k="vol+" aria-label="Subir volumen"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 12h6M19 9v6"/></svg></button>
+        </div>
 
-    <div class="fila cuatro-iguales">
-      <button class="b" id="ver-numeros"><svg viewBox="0 0 24 24"><path d="M5 5h3v3H5zM10.5 5h3v3h-3zM16 5h3v3h-3zM5 10.5h3v3H5zM10.5 10.5h3v3h-3zM16 10.5h3v3h-3zM10.5 16h3v3h-3z"/></svg>Números</button>
-      <button class="b asistente" id="ver-asistente"><svg viewBox="0 0 24 24"><rect x="8.5" y="3" width="7" height="11" rx="3.5"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="chispa" d="M20 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/></svg>Asistente</button>
-      <button class="b" data-k="buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Buscar</button>
-      <button class="b" data-k="power"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>Apagar</button>
+        <div class="fila cuatro-iguales">
+          <button class="b" id="ver-numeros"><svg viewBox="0 0 24 24"><path d="M5 5h3v3H5zM10.5 5h3v3h-3zM16 5h3v3h-3zM5 10.5h3v3H5zM10.5 10.5h3v3h-3zM16 10.5h3v3h-3zM10.5 16h3v3h-3z"/></svg>Números</button>
+          <button class="b asistente" id="ver-asistente"><svg viewBox="0 0 24 24"><rect x="8.5" y="3" width="7" height="11" rx="3.5"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="chispa" d="M20 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/></svg>Asistente</button>
+          <button class="b" data-k="buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Buscar</button>
+          <button class="b" data-k="power"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>Apagar</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -134,8 +141,9 @@
       <pre class="detalle" id="detalle" hidden></pre>
     </div>
 
-    <h2>Velocidad de la tele</h2>
+    <h2>Velocidad</h2>
     <div class="tarjeta">
+      <p class="respuesta" id="respuesta" aria-live="polite" hidden></p>
       <p class="texto-v">Acelera las animaciones de toda la tele: menús, apps y ajustes. Necesita el control de apps por depuración activo.</p>
       <div class="opciones" id="animaciones">
         <button class="b" data-anim="1">Normal</button>
@@ -248,6 +256,6 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="control.js"></script>
+<script src="control.js?v={v}"></script>
 </body>
 </html>

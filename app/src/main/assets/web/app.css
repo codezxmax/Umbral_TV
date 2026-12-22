@@ -40,6 +40,7 @@
 
 html {
   font-size: calc(100vw / 96);
+  font-size: min(calc(100vw / 96), calc(100vh / 54));   /* en pantallas más anchas o más cuadradas que 16:9, que quepa */
   background: var(--bg);
 }
 
@@ -632,7 +633,7 @@ body.en-lock .b2 {
 
 .apps {
   display: flex;
-  padding-bottom: .4rem;
+  padding-bottom: .7rem;
 }
 
 .card {
@@ -690,6 +691,7 @@ body.en-lock .b2 {
   display: block;
   margin-top: .8rem;
   font-size: 1.2rem;
+  font-weight: 500;   /* siempre igual: si cambiara al enfocar, la tele tendría que acomodar la fila de nuevo */
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -704,7 +706,6 @@ body.en-lock .b2 {
 
 .card:focus .label {
   color: var(--text);
-  font-weight: 600;
   transform: translateY(.5rem);
 }
 
@@ -2001,3 +2002,18 @@ body.con-ajustes .toast {
   transform: none;
   max-width: 58rem;
 }
+
+/* ---------- Rapidez ---------- */
+
+/* Lo que pasa dentro de cada botón no afecta a los demás: al mover el foco se redibujan solo dos. */
+.card, .pildora, .redondo, .key { contain: layout style; }
+
+/* Con la escala ya puesta en 1, crecer al enfocar no obliga a acomodar la página de nuevo. */
+.art, .pildora, .redondo, .key, .btn { transform: scale(1); }
+.card .label { transform: translateY(0); }
+
+/* Modo liviano: en una tele que demora en dibujar, el foco cambia de una, sin animación ni brillos difusos. */
+.liviano .f, .liviano .f *,
+.corriendo .f, .corriendo .f * { transition: none !important; }   /* corriendo: con una flecha mantenida */
+.liviano .card:focus .art { box-shadow: 0 0 0 .28rem #ffb04d; }
+.liviano { --brillo-foco: 0 0 0 .2rem rgba(255, 170, 80, .7); }

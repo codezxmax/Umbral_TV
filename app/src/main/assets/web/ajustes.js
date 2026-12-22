@@ -640,16 +640,15 @@
       if (el) ctx.focus(el);
     }
 
-    function revelar(el) {
+    /** Hasta dónde correr el panel para que "el" quede a la vista. null: ya se ve. */
+    function destino(el) {
+      if (el === cuerpo.querySelector('.f')) return 0;
       const c = cuerpo.getBoundingClientRect();
       const r = el.getBoundingClientRect();
       const margen = c.height * 0.12;
-      if (el === cuerpo.querySelector('.f')) {
-        cuerpo.scrollTop = 0;
-        return;
-      }
-      if (r.top < c.top + margen) cuerpo.scrollTop -= c.top + margen - r.top;
-      else if (r.bottom > c.bottom - margen) cuerpo.scrollTop += r.bottom - (c.bottom - margen);
+      if (r.top < c.top + margen) return Math.max(0, cuerpo.scrollTop - (c.top + margen - r.top));
+      if (r.bottom > c.bottom - margen) return cuerpo.scrollTop + r.bottom - (c.bottom - margen);
+      return null;
     }
 
     /* ---------- navegación ---------- */
@@ -988,7 +987,8 @@
       borrar,
       conectar,
       escribiendo,
-      revelar,
+      destino,
+      caja: () => cuerpo,
       abierto: () => !raiz.hidden,
       elemento: () => raiz,
       contiene: (el) => !!el && cuerpo.contains(el),

@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.9.0
+
+- **Las teclas del celular reaccionan antes:** con Umbral TV en pantalla van directo a su menú, sin dar la vuelta por el servicio de Google. Inicio y Atrás tampoco la dan. Y al retomar el celular, la primera tecla ya no espera a que la tele arme la lista de apps.
+- **Mantener apretado, como con el control físico:** las flechas, el volumen, adelantar, retroceder y borrar los repite la propia tele mientras los mantienes. Avanza más rápido y se detiene al soltar; antes viajaba un mensaje por cada repetición. Si se corta la red, la tele suelta la tecla sola. Dentro de las apps, Umbral TV comprueba la primera vez si el servicio de Google de tu tele sabe dejar teclas apretadas; si no, manda toques seguidos.
+- **El control abre al instante:** la página queda guardada en el celular, así que abre aunque el Wi-Fi ande lento o la tele no conteste, y conecta apenas puede. Cuando Umbral TV se actualiza, la página se renueva sola: ya no hay que cerrarla y abrirla de nuevo.
+- **Al desbloquear el celular no hay que esperar:** si la conexión no contesta al tiro, se abre otra en paralelo y se queda la primera que responda. Para reconectar se usa primero la IP, que es más rápida que preguntar el nombre de la tele.
+- **Se acomoda a cada pantalla:** todos los botones caben sin deslizar en celulares chicos, plegables y tablets. Con el celular de lado, la cruz queda a la izquierda y los botones a la derecha.
+- **El menú de la tele se adapta a su velocidad:** cada movimiento redibuja menos. Si a la tele le cuesta, pasa sola a un modo liviano, sin animaciones ni brillos. También cabe en pantallas más anchas o más cuadradas que 16:9.
+- **Touchpad:** un deslizamiento largo da todos los pasos que corresponden, y si dejas el dedo quieto sigue en esa dirección.
+- En *Ajustes › Velocidad* del celular aparece cuánto demora la tele en contestar, y el diagnóstico trae los tiempos dentro de la tele.
+- Los íconos de las apps en el celular pesan mucho menos, y la lista se actualiza sola al instalar o borrar una app en la tele.
+
 ## 0.8.9
 
 - **El control del celular ya no se pierde tan fácil:** el celular y la tele comprueban cada pocos segundos que la conexión siga viva. Antes, si el Wi-Fi se cortaba sin avisar, el control podía decir «Conectado» sin estarlo.

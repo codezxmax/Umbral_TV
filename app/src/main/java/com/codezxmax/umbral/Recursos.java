@@ -10,6 +10,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 
 /**
@@ -66,7 +67,10 @@ final class Recursos {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             byte[] b = new byte[16384];
             for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
-            return o.toByteArray();
+            if (!ruta.equals("index.html")) return o.toByteArray();
+            // La página lleva la versión de la tele: el celular la guarda y sabe cuándo renovarla.
+            return new String(o.toByteArray(), StandardCharsets.UTF_8).replace("{v}", Updater.currentName(c))
+                    .getBytes(StandardCharsets.UTF_8);
         } catch (IOException e) {
             return null;
         }

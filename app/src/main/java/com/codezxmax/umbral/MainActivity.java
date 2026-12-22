@@ -16,9 +16,13 @@ import android.media.tv.TvContract;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.InputDevice;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -59,8 +63,18 @@ public class MainActivity extends Activity {
 
     private static WeakReference<MainActivity> actual = new WeakReference<>(null);
 
+    /** Cuánto demora la interfaz en dibujar cada movimiento, según la página ("" si todavía no se sabe). */
+    static volatile String ritmo = "";
+    /** Para las teclas del celular: no esperan el turno del próximo cuadro. */
+    private static final Handler TECLAS = Build.VERSION.SDK_INT >= 28
+            ? Handler.createAsync(Looper.getMainLooper()) : new Handler(Looper.getMainLooper());
+
     private WebView web;
     private boolean ready;
+    /** La ventana de Umbral recibe las teclas (no hay un aviso, un diálogo ni el Asistente encima). */
+    private volatile boolean conFoco;
+    private long apretadaDesde;
+    private long ultimaSenal;
     /** En el panel: Android puso una ventana suya encima (permisos, Bluetooth, desinstalar) y se vuelve al panel. */
     private volatile boolean esperandoVentana;
 
@@ -70,17 +84,68 @@ public class MainActivity extends Activity {
         if (a != null && visible) a.js(codigo);
     }
 
-    /** Una tecla del control del celular para la interfaz de Umbral TV. false si no está en pantalla. */
+    /**
+     * Una tecla del control del celular, directo a la interfaz de Umbral TV: es lo más rápido, porque no pasa por el
+     * servicio de Google ni por el sistema. false si Umbral no está recibiendo las teclas.
+     */
     static boolean tecla(int codigo) {
+        return apretar(codigo, 0) && soltar(codigo);
+    }
+
+    /** La deja apretada; vez cuenta las repeticiones (0 = recién apretada). */
+    static boolean apretar(int codigo, int vez) {
         MainActivity a = actual.get();
-        if (a == null || !visible) return false;
-        a.runOnUiThread(() -> {
-            if (a.web == null) return;
-            long t = SystemClock.uptimeMillis();
-            a.web.dispatchKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, codigo, 0));
-            a.web.dispatchKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, codigo, 0));
-        });
+        if (a == null || !visible || !a.conFoco) return false;
+        TECLAS.post(() -> a.despachar(codigo, KeyEvent.ACTION_DOWN, vez));
         return true;
+    }
+
+    static boolean soltar(int codigo) {
+        MainActivity a = actual.get();
+        if (a == null) return false;
+        TECLAS.post(() -> a.despachar(codigo, KeyEvent.ACTION_UP, 0));
+        return true;
+    }
+
+    /** Botón Inicio con Umbral ya en pantalla: vuelve arriba sin abrirlo de nuevo. false si hay que abrirlo. */
+    static boolean alInicio() {
+        MainActivity a = actual.get();
+        if (a == null || !visible || !a.conFoco || a.esPanel()) return false;
+        a.js("umbral.sync()");
+        a.js("umbral.home()");
+        return true;
+    }
+
+    private void despachar(int codigo, int accion, int vez) {
+        if (web == null) return;
+        long ahora = SystemClock.uptimeMillis();
+        if (accion == KeyEvent.ACTION_DOWN && vez == 0) {
+            apretadaDesde = ahora;
+            hayAlguien(ahora);
+        }
+        if (codigo == KeyEvent.KEYCODE_BACK) {
+            if (accion == KeyEvent.ACTION_UP) js("umbral.back()");
+            return;
+        }
+        web.dispatchKeyEvent(new KeyEvent(apretadaDesde, ahora, accion, codigo, vez, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD));
+    }
+
+    /**
+     * Android no ve estas teclas, así que podría creer que no hay nadie y mostrar el protector o apagar la tele. Al
+     * mantener la pantalla prendida un momento y soltarla, su cuenta empieza de nuevo.
+     */
+    private void hayAlguien(long ahora) {
+        if (ahora - ultimaSenal < 30_000) return;
+        ultimaSenal = ahora;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        TECLAS.postDelayed(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON), 2000);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean foco) {
+        super.onWindowFocusChanged(foco);
+        conFoco = foco;
     }
 
     /** Si hay versión nueva: la instala sin preguntar o, si esta tele no lo permite, abre la ventana en el menú. */
@@ -130,6 +195,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         actual = new WeakReference<>(this);
         Store.init(this);
+        if (Acciones.activa() == null) Apps.clearCache();   // sin el servicio, nadie avisó si cambiaron las apps
         getWindow().getDecorView().setBackgroundColor(esPanel() ? Color.TRANSPARENT : BACKGROUND);
         createWebView();
 

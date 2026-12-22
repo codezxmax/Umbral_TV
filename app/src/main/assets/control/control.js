@@ -35,22 +35,31 @@
 
   let ws = null;             // la conexión en uso
   let candidatas = [];       // conexiones abriéndose
+  let compiteDesde = 0;
   let conocida = '';         // la última dirección que funcionó
   let pausa = 0;
   let fallas = 0;
   let caidaDesde = Date.now();
   let codigoMalo = false;
   let ultimoDato = 0;        // cuándo llegó lo último de la tele
-  let dudosa = false;        // al volver a la página: puede que la conexión ya no exista
+  let dudosa = false;        // puede que la conexión ya no exista: lo que se toca espera a que conteste, o a la nueva
   let cola = [];             // lo que se tocó mientras no había conexión
+  const pings = new Map();   // los que faltan por contestar: número → cuándo salió
+  let nPing = 0;
+  let nDuda = 0;             // el ping que tiene que contestar una conexión dudosa
+  let demora = 0;            // lo que acostumbra demorar la tele en contestar (ms)
+  let alMedir = null;
   let tIntento = 0;
   let tOtra = 0;
   let tLimite = 0;
   let tDuda = 0;
+  let tLatido = 0;
   let tCola = 0;
   let estado = {};
   /** Algo que avisó la tele en su estado (dentro del Asistente, "estado" es otra cosa). */
   const teleTiene = (campo) => !!estado[campo];
+  /** Las teclas que se tienen apretadas ahora: cómo soltar cada una. */
+  const apretadas = new Set();
   let ajustes = {};
   let apps = [];
   let perfiles = [];
@@ -60,7 +69,10 @@
   const LATIDO_MS = 4000;    // con la página a la vista, la tele contesta cada tanto
   const PERDIDA_MS = 8500;   // sin nada de la tele en este rato, se conecta de nuevo
   const LIMITE_MS = 6000;    // lo que se espera a que abra una conexión
+  const OTRA_MS = 350;       // si una dirección no contesta en este rato, se prueba también la otra
   const COLA_MS = 6000;      // lo que se tocó hace más que esto ya no se manda
+
+  const viva = () => !!ws && ws.readyState === 1;
 
   /** Olvida una conexión sin esperar a que termine de cerrarse (con la red caída puede demorar minutos). */
   function soltar(w) {
@@ -72,8 +84,7 @@
   }
 
   function soltarTodo() {
-    [tIntento, tOtra, tLimite, tDuda].forEach(clearTimeout);
-    tDuda = 0;
+    [tIntento, tOtra, tLimite, tDuda, tLatido].forEach(clearTimeout);
     dudosa = false;
     candidatas.forEach(soltar);
     candidatas = [];
@@ -81,7 +92,6 @@
     ws = null;
   }
 
-  /** Abre la conexión por la última dirección que funcionó y, si no contesta al tiro, también por la otra. */
   function conectar() {
     if (!token && !DEMO) return;
     soltarTodo();
@@ -91,16 +101,22 @@
       w.onopen = () => gano(w, '');
       return;
     }
+    competir();
+  }
+
+  /** Abre la conexión por la dirección más corta y, si no contesta al tiro, también por la otra. Gana la primera. */
+  function competir() {
     const lista = direccion.lista();
-    if (conocida && lista.includes(conocida)) lista.sort((a, b) => (b === conocida) - (a === conocida));
     const siguiente = () => {
       clearTimeout(tOtra);
       const host = lista.shift();
       if (!host) return false;
       abrir(host, () => { if (!siguiente() && !candidatas.length) fallo(); });
-      if (lista.length) tOtra = setTimeout(siguiente, 1200);
+      if (lista.length) tOtra = setTimeout(siguiente, OTRA_MS);
       return true;
     };
+    compiteDesde = Date.now();
+    clearTimeout(tLimite);
     tLimite = setTimeout(fallo, LIMITE_MS);
     siguiente();
   }
@@ -122,32 +138,81 @@
   }
 
   function gano(w, host) {
-    clearTimeout(tOtra);
-    clearTimeout(tLimite);
+    const anterior = ws;
+    [tIntento, tOtra, tLimite, tDuda, tLatido].forEach(clearTimeout);
     candidatas.forEach((x) => { if (x !== w) soltar(x); });
     candidatas = [];
+    if (anterior) {
+      soltar(anterior);
+      asistente.sinTele();
+    }
     ws = w;
+    dudosa = false;
     conocida = host;
     pausa = 0;
     fallas = 0;
     caidaDesde = 0;
     codigoMalo = false;
     ultimoDato = Date.now();
-    w.onmessage = (e) => {
-      ultimoDato = Date.now();
-      if (tDuda) {
-        clearTimeout(tDuda);
-        tDuda = 0;
-        dudosa = false;
-        mandarCola();
-      }
-      let m;
-      try { m = JSON.parse(e.data); } catch (err) { return; }
-      recibir(m);
-    };
+    pings.clear();
+    w.onmessage = llego;
     w.onclose = caida;
     mandarCola();
+    ping();
     if (host) direccion.conectada(host);
+  }
+
+  function llego(e) {
+    ultimoDato = Date.now();
+    let m;
+    try { m = JSON.parse(e.data); } catch (err) { return; }
+    if (m.t !== 'pong') {
+      recibir(m);
+      return;
+    }
+    const salio = pings.get(m.n);
+    if (salio !== undefined) {
+      pings.delete(m.n);
+      const ms = performance.now() - salio;
+      demora = demora ? demora * 0.7 + ms * 0.3 : ms;
+      if (alMedir) alMedir(ms);
+    }
+    if (dudosa && (m.n === undefined || m.n >= nDuda)) confirmada();
+  }
+
+  function ping() {
+    if (!viva()) return;
+    pings.set(++nPing, performance.now());
+    if (pings.size > 20) pings.delete(pings.keys().next().value);
+    ws.send(`{"t":"ping","n":${nPing}}`);
+  }
+
+  /**
+   * Puede que la conexión ya no exista: el celular estuvo bloqueado, o la tele no contesta hace rato. Se le pregunta
+   * algo y, si no contesta al tiro, se abre otra sin soltar esta: se queda la que responda primero. Mientras tanto lo
+   * que se toca se guarda, para que no se pierda.
+   */
+  function dudar() {
+    if (dudosa || !viva()) return;
+    dudosa = true;
+    ping();
+    nDuda = nPing;
+    clearTimeout(tDuda);
+    // Lo que se le da depende de lo que acostumbra demorar en esta red.
+    tDuda = setTimeout(() => {
+      competir();
+      tDuda = setTimeout(() => linea('Reconectando…', ''), 900);
+    }, Math.min(1200, Math.max(250, demora * 4 + 150)));
+  }
+
+  /** La conexión de la que se dudaba contestó: se queda. */
+  function confirmada() {
+    [tOtra, tLimite, tDuda].forEach(clearTimeout);
+    dudosa = false;
+    candidatas.forEach(soltar);
+    candidatas = [];
+    mandarCola();
+    pintarEstado();
   }
 
   /** Se cortó: se vuelve a conectar al tiro. */
@@ -183,32 +248,30 @@
     else linea('La tele no contesta. Revisa que esté prendida y en el mismo Wi-Fi. Reintentando…', 'mal');
   }
 
-  /** Le pregunta algo a la tele y, si no contesta en ese plazo, conecta de nuevo. */
-  function comprobar(ms) {
-    if (!ws || ws.readyState !== 1) return;
-    clearTimeout(tDuda);
-    tDuda = setTimeout(() => { tDuda = 0; caida(); }, ms);
-    ws.send('{"t":"ping"}');
-  }
-
   setInterval(() => {
-    if (document.hidden || !ws || tDuda) return;
-    if (Date.now() - ultimoDato > PERDIDA_MS) caida();
-    else if (ws.readyState === 1) ws.send('{"t":"ping"}');
+    if (document.hidden || dudosa || !viva()) return;
+    if (Date.now() - ultimoDato > PERDIDA_MS) { caida(); return; }
+    const antes = ultimoDato;
+    ping();
+    clearTimeout(tLatido);
+    tLatido = setTimeout(() => {
+      // Con el Asistente escuchando no se cambia de conexión por una demora: se cortaría la frase.
+      if (ultimoDato === antes && !document.hidden && !asistente.ocupado()) dudar();
+    }, Math.max(1000, demora * 6));
   }, LATIDO_MS);
 
   /** Lo que solo sirve en el momento no se guarda para después. */
   const seGuarda = (o) => !/^(voz-|asistente)/.test(o.t);
 
   function enviar(o) {
-    if (ws && ws.readyState === 1 && !(dudosa && seGuarda(o))) {
+    const guardable = seGuarda(o);
+    if (guardable && Date.now() - ultimoDato > LATIDO_MS + 2500) dudar();   // hace rato que no llega nada
+    if (viva() && !(dudosa && guardable)) {
       ws.send(JSON.stringify(o));
-      // Hace rato que no llega nada: se confirma que esto no se haya ido al vacío.
-      if (!tDuda && Date.now() - ultimoDato > LATIDO_MS + 1500) comprobar(3000);
       return true;
     }
     if (!token && !DEMO) return false;
-    if (!seGuarda(o) || codigoMalo) {
+    if (!guardable || codigoMalo) {
       aviso('Sin conexión con la tele.');
       return false;
     }
@@ -243,12 +306,12 @@
 
   /** Se volvió a la página o el celular cambió de red: no se espera el próximo intento. */
   function despertar() {
-    if (document.hidden) return;
-    if (ws && ws.readyState === 1) {
-      if (dudosa) return;
-      dudosa = true;
-      comprobar(1800);
-    } else if (!candidatas.length) {
+    if (document.hidden) {
+      soltarTeclas();
+      return;
+    }
+    if (viva()) dudar();
+    else if (!candidatas.length || Date.now() - compiteDesde > 1500) {
       pausa = 0;
       conectar();
     }
@@ -261,7 +324,8 @@
   /* ---------- dirección fija de la tele ---------- */
 
   // La IP de la tele cambia si se cambia de Wi-Fi; su nombre (umbral-xxxx.local) no. Si el celular llega por el
-  // nombre, el control se pasa a él. Para conectar se usan las dos direcciones que conoce: gana la que conteste.
+  // nombre, la primera vez el control se pasa a él. Para conectar se usan las dos direcciones que conoce, primero la IP
+  // (el nombre hay que preguntarlo a la red, y eso demora): gana la que conteste.
   const direccion = (() => {
     const leer = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
     const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
@@ -310,11 +374,12 @@
       const fija = m.local ? `${m.local}:${puerto}` : '';
       if (fija) guardar('umbral-fija', fija);
       if (m.ip) guardar('umbral-ip', `${m.ip}:${puerto}`);
-      if (!fija || porNombre || revisada || sinNombre() || instalado()) return;
+      if (!fija || porNombre || revisada || sinNombre() || instalado() || leer('umbral-mudada')) return;
       revisada = true;
       probar(fija, (ok) => {
-        if (ok) mudarse(fija);
-        else marcarSinNombre();
+        if (!ok) { marcarSinNombre(); return; }
+        guardar('umbral-mudada', '1');   // una vez basta: si se vuelve a abrir por la IP, no se recarga cada vez
+        mudarse(fija);
       });
     }
 
@@ -323,17 +388,18 @@
       return !!window.matchMedia && matchMedia('(display-mode: standalone)').matches;
     }
 
-    /** Por dónde se puede llegar a la tele, primero la dirección de esta página. */
+    /** Por dónde se puede llegar a la tele, de la más rápida a la más lenta. */
     function lista() {
-      const l = [location.host.toLowerCase()];
-      const otra = (porNombre ? leer('umbral-ip') : leer('umbral-fija')).toLowerCase();
-      if (otra && !l.includes(otra)) l.push(otra);
-      return l;
+      const aqui = location.host.toLowerCase();
+      const l = porNombre ? [leer('umbral-ip'), aqui] : [aqui, leer('umbral-fija').toLowerCase()];
+      if (conocida && !/\.local(:|$)/.test(conocida)) l.unshift(conocida);
+      return l.filter((h, i) => h && l.indexOf(h) === i);
     }
 
     /**
-     * Conectó. Si fue por la otra dirección y la de esta página ya no contesta, la página se pasa a la que sirve
-     * (para que se pueda recargar), pero no mientras se escribe o se le habla al Asistente.
+     * Conectó por la otra dirección. Si la de esta página dejó de contestar, la página se pasa a la que sirve, para que
+     * se pueda recargar; pero no mientras se escribe o se le habla al Asistente. El nombre a veces demora en contestar:
+     * se le dan más oportunidades.
      */
     function conectada(host) {
       clearTimeout(tMudanza);
@@ -341,9 +407,7 @@
       let malas = 0;
       const revisar = () => probar(location.host, (ok) => {
         if (ok) return;
-        const foco = document.activeElement;
-        const ocupado = document.hidden || !$('#asistente').hidden || (foco && /^(INPUT|TEXTAREA|SELECT)$/.test(foco.tagName));
-        if (++malas >= 2 && !ocupado && conocida === host && ws) mudarse(host, porNombre ? '&sin-local=1' : '');
+        if (++malas >= (porNombre ? 4 : 2) && !ocupado() && conocida === host && ws) mudarse(host, porNombre ? '&sin-local=1' : '');
         else tMudanza = setTimeout(revisar, 4000);
       });
       tMudanza = setTimeout(revisar, 3000);
@@ -358,6 +422,36 @@
     return { estado, lista, conectada, nombre };
   })();
 
+  /** Se está usando algo que no conviene interrumpir recargando la página. */
+  function ocupado() {
+    const foco = document.activeElement;
+    return document.hidden || apretadas.size > 0 || !$('#asistente').hidden
+      || !!foco && /^(INPUT|TEXTAREA|SELECT)$/.test(foco.tagName);
+  }
+
+  /* ---------- al día con la tele ---------- */
+
+  // La página queda guardada en el celular para que abra al instante, aunque la red ande lenta. Cuando la tele se
+  // actualiza, su versión deja de coincidir con la de la página y esta se renueva sola.
+  const VERSION = document.documentElement.dataset.v || '';
+
+  function alDia(version) {
+    if (DEMO || !/^\d/.test(VERSION) || !version || version === VERSION) return;
+    try {
+      if (sessionStorage.getItem('umbral-renovada') === version) return;
+      if (ocupado()) return;   // se intenta de nuevo con el próximo estado de la tele
+      sessionStorage.setItem('umbral-renovada', version);
+    } catch (e) {
+      return;   // sin memoria podría recargar una y otra vez
+    }
+    // La página nueva se guarda al final: si la tele se apaga a medio camino, la de antes sigue completa.
+    const v = encodeURIComponent(version);
+    Promise.all([`control.js?v=${v}`, `control.css?v=${v}`].map((u) => fetch(u).then((res) => { if (!res.ok) throw new Error(u); })))
+      .then(() => fetch(location.pathname, { cache: 'reload' }))
+      .then((res) => { if (res.ok) location.reload(); })
+      .catch(() => { try { sessionStorage.removeItem('umbral-renovada'); } catch (e) { /* otra vez será */ } });
+  }
+
   function linea(texto, tipo) {
     $('#linea').textContent = texto;
     $('#punto').className = 'punto' + (tipo ? ' ' + tipo : '');
@@ -365,12 +459,23 @@
 
   /* ---------- mensajes de la tele ---------- */
 
+  // Al reconectar, la tele manda todo de nuevo: si es igual a lo que ya se ve, no se toca (se perdería un toque a medias).
+  const firmas = {};
+  function repetido(m) {
+    const f = JSON.stringify(m);
+    if (firmas[m.t] === f) return true;
+    firmas[m.t] = f;
+    return false;
+  }
+
   function recibir(m) {
+    if (/^(ajustes|apps|perfiles|textos)$/.test(m.t) && repetido(m)) return;
     switch (m.t) {
       case 'estado':
         estado = m;
         pintarEstado();
         direccion.estado(m);
+        alDia(m.version);
         break;
       case 'ajustes':
         ajustes = m;
@@ -378,6 +483,7 @@
         break;
       case 'apps':
         apps = m.lista || [];
+        try { localStorage.setItem('umbral-apps', JSON.stringify(m)); } catch (e) { /* sin almacenamiento */ }
         pintarApps();
         pintarPerfiles();
         break;
@@ -434,42 +540,83 @@
   /* ---------- pestañas ---------- */
 
   function irA(nombre) {
+    if ($(`#p-${nombre}`).classList.contains('activo')) return;
     $$('.tab').forEach((t) => t.classList.toggle('activo', t.dataset.tab === nombre));
     $$('.panel').forEach((p) => p.classList.toggle('activo', p.id === `p-${nombre}`));
     window.scrollTo(0, 0);
+    if (nombre === 'ajustes') medir();
   }
 
-  $$('.tab').forEach((t) => t.addEventListener('click', () => irA(t.dataset.tab)));
+  // Al tocar, sin esperar a que se levante el dedo (el clic queda para el teclado y los lectores de pantalla).
+  $$('.tab').forEach((t) => ['pointerdown', 'click'].forEach((ev) => t.addEventListener(ev, () => irA(t.dataset.tab))));
   $$('[data-ir]').forEach((b) => b.addEventListener('click', () => irA(b.dataset.ir)));
 
   /* ---------- botones del control ---------- */
 
-  const REPITEN = new Set(['arriba', 'abajo', 'izquierda', 'derecha', 'vol+', 'vol-']);
+  // Estas se pueden mantener: la tele las deja apretadas y las repite sola, como con el control físico. El celular
+  // solo avisa que sigue apretando; si se corta, la tele las suelta.
+  const SE_MANTIENEN = new Set(['arriba', 'abajo', 'izquierda', 'derecha', 'vol+', 'vol-', 'adelantar', 'retroceder', 'borrar']);
+  const CONFIRMA_MS = 150;
+  const MAX_APRETADA_MS = 30000;
+  let nTecla = 0;
 
   function tecla(k) {
+    enviar({ t: 'tecla', k });   // primero la tecla: vibrar puede demorar
     vibrar();
-    enviar({ t: 'tecla', k });
   }
 
-  $$('[data-k]').forEach((b) => {
-    let espera = 0;
-    let repite = 0;
-    const soltar = () => {
-      clearTimeout(espera);
-      clearInterval(repite);
+  /** Aprieta una tecla y devuelve cómo soltarla. */
+  function apretar(k) {
+    if (!SE_MANTIENEN.has(k) || !viva() || dudosa) {
+      tecla(k);
+      return () => { /* fue un toque */ };
+    }
+    const n = ++nTecla;
+    enviar({ t: 'baja', k, n });
+    vibrar();
+    const avisar = (t) => { if (viva()) ws.send(`{"t":"${t}","n":${n}}`); };
+    const sigue = setInterval(() => avisar('sigue'), CONFIRMA_MS);
+    const sueltala = () => {
+      if (!apretadas.delete(sueltala)) return;
+      clearInterval(sigue);
+      clearTimeout(tope);
+      avisar('sube');
+    };
+    const tope = setTimeout(sueltala, MAX_APRETADA_MS);   // por si el navegador nunca avisa que se levantó el dedo
+    apretadas.add(sueltala);
+    return sueltala;
+  }
+
+  function soltarTeclas() {
+    Array.from(apretadas).forEach((f) => f());
+  }
+
+  /** Un botón que aprieta apenas se toca y suelta al levantar el dedo. al(): aprieta y devuelve cómo soltar. */
+  function boton(b, al) {
+    let sueltala = null;
+    let ultimo = 0;
+    const fin = () => {
+      if (!sueltala) return;
+      ultimo = Date.now();
+      sueltala();
+      sueltala = null;
       b.classList.remove('apretado');
     };
     b.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
       e.preventDefault();
+      fin();
+      ultimo = Date.now();
       b.classList.add('apretado');
-      tecla(b.dataset.k);
-      if (REPITEN.has(b.dataset.k)) {
-        espera = setTimeout(() => { repite = setInterval(() => tecla(b.dataset.k), 130); }, 420);
-      }
+      sueltala = al() || (() => { /* nada que soltar */ });
     });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => b.addEventListener(ev, soltar));
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => b.addEventListener(ev, fin));
+    // Un clic sin dedo ni mouse (teclado, lector de pantalla) también cuenta, como un toque.
+    b.addEventListener('click', () => { if (Date.now() - ultimo > 700) (al() || (() => {}))(); });
     b.addEventListener('contextmenu', (e) => e.preventDefault());
-  });
+  }
+
+  $$('[data-k]').forEach((b) => boton(b, () => apretar(b.dataset.k)));
 
   /* ---------- touchpad: deslizar mueve, tocar elige ---------- */
 
@@ -487,41 +634,68 @@
 
   (() => {
     const pad = $('#pad');
-    const PASO = 38;
+    const PRIMERO = 18;          // el primer paso sale al tiro
+    const QUIETO_MS = 380;       // después de deslizar, dejar el dedo quieto sigue en esa dirección
+    let paso = 38;
     let x0 = 0;
     let y0 = 0;
     let inicio = 0;
     let movio = false;
     let activo = false;
+    let quieto = 0;
+    let sueltala = null;
+
+    const soltarla = () => {
+      clearTimeout(quieto);
+      if (sueltala) sueltala();
+      sueltala = null;
+    };
+
     pad.addEventListener('pointerdown', (e) => {
+      if (activo) return;        // un segundo dedo no cuenta
       e.preventDefault();
-      pad.setPointerCapture(e.pointerId);
+      try { pad.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
       activo = true;
       movio = false;
       x0 = e.clientX;
       y0 = e.clientY;
       inicio = Date.now();
+      paso = Math.max(30, Math.min(56, pad.clientWidth / 9));   // según el ancho: en una tablet, pasos más largos
       pad.classList.add('toque');
     });
     pad.addEventListener('pointermove', (e) => {
       if (!activo) return;
-      const dx = e.clientX - x0;
-      const dy = e.clientY - y0;
-      if (Math.abs(dx) < PASO && Math.abs(dy) < PASO) return;
-      movio = true;
-      if (Math.abs(dx) > Math.abs(dy)) tecla(dx > 0 ? 'derecha' : 'izquierda');
-      else tecla(dy > 0 ? 'abajo' : 'arriba');
-      x0 = e.clientX;
-      y0 = e.clientY;
+      let hacia = '';
+      // Un deslizamiento rápido llega en pocos avisos: se dan todos los pasos que caben en lo recorrido.
+      for (;;) {
+        const dx = e.clientX - x0;
+        const dy = e.clientY - y0;
+        const largo = movio ? paso : PRIMERO;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < largo) break;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          hacia = dx > 0 ? 'derecha' : 'izquierda';
+          x0 += Math.sign(dx) * largo;
+          y0 = e.clientY;
+        } else {
+          hacia = dy > 0 ? 'abajo' : 'arriba';
+          y0 += Math.sign(dy) * largo;
+          x0 = e.clientX;
+        }
+        movio = true;
+        soltarla();
+        tecla(hacia);
+      }
+      if (hacia) quieto = setTimeout(() => { sueltala = apretar(hacia); }, QUIETO_MS);
     });
-    const fin = () => {
+    const fin = (toque) => {
       if (!activo) return;
       activo = false;
+      soltarla();
       pad.classList.remove('toque');
-      if (!movio && Date.now() - inicio < 350) tecla('ok');
+      if (toque && !movio && Date.now() - inicio < 350) tecla('ok');
     };
-    pad.addEventListener('pointerup', fin);
-    pad.addEventListener('pointercancel', () => { activo = false; pad.classList.remove('toque'); });
+    pad.addEventListener('pointerup', () => fin(true));
+    pad.addEventListener('pointercancel', () => fin(false));
   })();
 
   /* ---------- números ---------- */
@@ -532,7 +706,7 @@
       const b = document.createElement('button');
       b.className = 'b';
       b.textContent = k === 'borrar' ? '⌫' : k === 'ok' ? 'OK' : k;
-      b.addEventListener('click', () => tecla(k));
+      boton(b, () => apretar(k));
       caja.appendChild(b);
     });
     $('#ver-numeros').addEventListener('click', () => { $('#numeros').hidden = false; });
@@ -1086,7 +1260,9 @@
       else mostrarResultado('Se cortó la conexión con la tele. Pídeselo de nuevo.', true);
     }
 
-    return { respuesta, progreso, diagnostico, sinTele, vozLista: vivo.abierta, vozError: vivo.error, vozFin: vivo.terminada };
+    const ocupado = () => vivo.activa() || !!pendiente;
+
+    return { respuesta, progreso, diagnostico, sinTele, ocupado, vozLista: vivo.abierta, vozError: vivo.error, vozFin: vivo.terminada };
   })();
 
   /* ---------- teclado: lo que se escribe aparece al tiro en la tele ---------- */
@@ -1130,36 +1306,24 @@
   $('#t-enter').addEventListener('click', listo);
 
   // ⌫: borra lo último que escribiste; si no escribiste nada, borra lo que ya tenía el campo de la tele.
-  (() => {
-    const b = $('#t-borrar');
-    let espera = 0;
-    let repite = 0;
+  boton($('#t-borrar'), () => {
+    if (!enTele.length) return apretar('borrar');
     const uno = () => {
+      const l = letras(caja.value);
+      l.pop();
+      caja.value = l.join('');
+      sincronizar(caja.value);
       vibrar();
-      if (enTele.length) {
-        const l = letras(caja.value);
-        l.pop();
-        caja.value = l.join('');
-        sincronizar(caja.value);
-        pintarSugerencias();
-      } else {
-        enviar({ t: 'tecla', k: 'borrar' });
-      }
+      pintarSugerencias();
     };
-    const soltar = () => {
+    uno();
+    let repite = 0;
+    const espera = setTimeout(() => { repite = setInterval(() => { if (enTele.length) uno(); }, 80); }, 400);
+    return () => {
       clearTimeout(espera);
       clearInterval(repite);
-      b.classList.remove('apretado');
     };
-    b.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      b.classList.add('apretado');
-      uno();
-      espera = setTimeout(() => { repite = setInterval(uno, 110); }, 420);
-    });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => b.addEventListener(ev, soltar));
-    b.addEventListener('contextmenu', (e) => e.preventDefault());
-  })();
+  });
   $('#t-limpiar').addEventListener('click', () => {
     caja.value = '';
     sincronizar('');
@@ -1231,7 +1395,10 @@
       if (!DEMO) {
         const img = new Image();
         img.alt = '';
+        img.loading = 'lazy';   // recién cuando se van a ver: la red queda libre para las teclas
+        img.decoding = 'async';
         img.onload = () => letra.replaceWith(img);
+        letra.appendChild(img);
         img.src = `/icono/${encodeURIComponent(a.pkg)}?t=${encodeURIComponent(token)}`;
       }
       const nombre = document.createElement('span');
@@ -1247,6 +1414,12 @@
       apps.map((a) => `<option value="${esc(a.pkg)}">${esc(a.label)}</option>`).join('');
     sel.value = antes || (apps.find((a) => a.pkg === 'com.netflix.ninja') ? 'com.netflix.ninja' : '');
   }
+
+  // Las apps de la última vez, mientras llega la lista de la tele.
+  try {
+    const m = JSON.parse(localStorage.getItem('umbral-apps') || 'null');
+    if (m && Array.isArray(m.lista) && !DEMO) recibir(m);
+  } catch (e) { /* se espera la lista */ }
 
   $('#f-enlace').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1316,6 +1489,8 @@
       `Depuración: ${estado.adb || '-'}${estado.adbRapido ? ' · modo rápido' : ''}${estado.adbDetalle ? ` (${estado.adbDetalle})` : ''}`,
       `Google: ${estado.avanzado || '-'}${estado.avanzadoDetalle ? ` (${estado.avanzadoDetalle})` : ''}`,
       `Celulares conectados: ${estado.conectados || 0}`,
+      `Conexión: ${conocida || 'simulada'} · ida y vuelta ${Math.round(demora)} ms`,
+      `Tiempos en la tele: ${estado.tiempos || '-'}`,
     ].join('\n');
     $('#detalle').textContent = d;
   }
@@ -1382,6 +1557,29 @@
       $('#codigo').addEventListener('keydown', (e) => { if (e.key === 'Enter') mandar(); });
       setTimeout(() => $('#codigo').focus(), 50);
     }
+  }
+
+  /** Pregunta y respuesta a la tele, varias veces seguidas: la del medio dice cuánto demora en reaccionar. */
+  function medir() {
+    const el = $('#respuesta');
+    if (!viva() || alMedir) return;
+    const m = [];
+    const listo = () => {
+      if (!alMedir) return;
+      alMedir = null;
+      if (!m.length) return;
+      m.sort((a, b) => a - b);
+      const ms = Math.max(1, Math.round(m[m.length >> 1]));
+      const [nota, consejo] = ms < 40 ? ['excelente', ''] : ms < 100 ? ['buena', '']
+        : ms < 200 ? ['regular', 'Si notas demora, acércate al router o usa la red de 5 GHz.']
+          : ['lenta', 'El Wi-Fi está demorando las teclas: acércate al router o usa la red de 5 GHz en la tele y el celular.'];
+      el.innerHTML = `La tele te contesta en <b>${ms} ms</b>: ${nota}. ${consejo}`;
+      el.hidden = false;
+      pintarControlApps();
+    };
+    alMedir = (ms) => { if (m.push(ms) >= 8) listo(); };
+    for (let i = 0; i < 8; i++) setTimeout(ping, i * 60);
+    setTimeout(listo, 3000);
   }
 
   $$('[data-anim]').forEach((b) => b.addEventListener('click', () => {
@@ -1467,7 +1665,8 @@
       close() { this.readyState = 3; },
       send(texto) {
         const m = JSON.parse(texto);
-        if (m.t === 'ping') setTimeout(() => this.emitir({ t: 'pong' }), 20);
+        (window.__teclas = window.__teclas || []).push(m);
+        if (m.t === 'ping') setTimeout(() => this.emitir({ t: 'pong', n: m.n }), 12);
         if (m.t === 'vincular') setTimeout(() => this.emitir({ t: 'estado', ...est, avanzado: 'esperando' }), 400);
         if (m.t === 'adb-activar') {
           setTimeout(() => this.emitir({ t: 'estado', ...est, adb: 'permiso' }), 300);

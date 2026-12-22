@@ -55,6 +55,8 @@ final class ControlTV {
     static final int VOZ_TROZO = 8 * 1024;
     private static final long VOZ_TROZO_MS = 512;
     private static final long VOZ_ESPERA_MS = 3000;
+    private static final int APRETAR = 1;            // RemoteDirection.START_LONG
+    private static final int SOLTAR = 2;             // RemoteDirection.END_LONG
     private static final int CORTA = 3;              // RemoteDirection.SHORT
     private static final int SIN_MENSAJES_MS = 20000; // la tele hace ping cada 5 s
 
@@ -144,8 +146,21 @@ final class ControlTV {
 
     /** Tecla de Android (KeyEvent.KEYCODE_*). false si no hay conexión. */
     boolean tecla(int codigo) {
-        Proto t = Proto.nuevo().numero(1, codigo).numero(2, CORTA);
-        return enviarControl(Proto.nuevo().mensaje(10, t).listo());
+        return tecla(codigo, CORTA);
+    }
+
+    /** La deja apretada: Android la repite solo, como con el control físico, hasta soltar(). */
+    boolean apretar(int codigo) {
+        return tecla(codigo, APRETAR);
+    }
+
+    boolean soltar(int codigo) {
+        return tecla(codigo, SOLTAR);
+    }
+
+    private boolean tecla(int codigo, int como) {
+        if (!conectado()) return false;
+        return enviarControl(Proto.nuevo().mensaje(10, Proto.nuevo().numero(1, codigo).numero(2, como)).listo());
     }
 
     /** Escribe el texto donde está el cursor del campo enfocado en la tele. */

@@ -30,16 +30,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Control desde el celular. Corre dentro del servicio de Umbral TV, así funciona aunque se esté
- * viendo otra app. Cada botón del celular se resuelve así:
- *  1. con el control de Google vinculado (ControlTV), la tecla llega a cualquier app;
- *  2. con el control por depuración activado (ControlAdb), también, con "input keyevent";
- *  3. si no, lo que Android permite sin nada de eso: atrás, inicio, reproducción, volumen, abrir apps y
- *     enlaces, y las flechas dentro de Umbral TV (y en cualquier app desde Android 13).
+ * viendo otra app. Cada botón del celular se resuelve por el camino más corto que haya:
+ *  1. con Umbral TV en pantalla, directo a su interfaz; Inicio y Atrás, por el servicio de Umbral TV;
+ *  2. con el control de Google vinculado (ControlTV), la tecla llega a cualquier app;
+ *  3. con el control por depuración activado (ControlAdb), también;
+ *  4. si no, lo que Android permite sin nada de eso: reproducción, volumen, abrir apps y enlaces, y las
+ *     flechas en cualquier app desde Android 13.
  */
-final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
+final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente, Mantener.Salida {
 
     static final int PUERTO = 8642;
 
@@ -83,6 +89,41 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         for (int i = 0; i <= 9; i++) TECLAS.put(String.valueOf(i), KeyEvent.KEYCODE_0 + i);
     }
 
+    /** Las que entiende la interfaz de Umbral TV. */
+    private static final java.util.Set<String> DE_UMBRAL = new java.util.HashSet<>(java.util.Arrays.asList(
+            "arriba", "abajo", "izquierda", "derecha", "ok", "atras", "borrar", "enter",
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"));
+
+    /** Por dónde sale una tecla que se mantiene apretada, y cada cuánto hay que repetirla (0: Android la repite solo). */
+    private static final class Camino implements Mantener.Via {
+        final int cada;
+        final boolean toque;
+
+        Camino(int cada, boolean toque) {
+            this.cada = cada;
+            this.toque = toque;
+        }
+
+        @Override
+        public int cadaMs() {
+            return cada;
+        }
+
+        @Override
+        public boolean tocaPrimero() {
+            return toque;
+        }
+    }
+
+    private static final Camino UMBRAL = new Camino(60, false);
+    private static final Camino GOOGLE = new Camino(0, false);
+    /** Mientras no se sepa si esta tele deja teclas apretadas: un toque normal y, si la mantienen, recién apretarla. */
+    private static final Camino GOOGLE_A_PRUEBA = new Camino(0, true);
+    /** Sin forma de dejarla apretada: un toque tras otro. */
+    private static final Camino GOOGLE_TOQUES = new Camino(120, false);
+    private static final Camino TOQUES = new Camino(80, false);
+    private static final Camino TOQUES_LENTOS = new Camino(180, false);
+
     private static final String SIN_CONTROL_APPS =
             "Para manejar las apps de la tele, activa el control de apps en Ajustes del celular.";
 
@@ -95,7 +136,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private volatile String enPantalla = "";
     private volatile long ultimaActividad;
     private volatile boolean avisarConexion;   // anunciar "Listo" solo cuando la persona lo activó
-    private final java.util.concurrent.atomic.AtomicBoolean asistenteLibre = new java.util.concurrent.atomic.AtomicBoolean(true);
+    private final AtomicBoolean asistenteLibre = new AtomicBoolean(true);
     private NombreLocal nombreLocal;
     private WifiManager.MulticastLock candado;
     private ConnectivityManager.NetworkCallback vigiaRed;
@@ -103,6 +144,21 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private WifiManager.WifiLock wifiDespierto;
     private volatile boolean pantalla = true;
     private final Handler principal = new Handler(Looper.getMainLooper());
+    private final Mantener mantener = new Mantener(this);
+    /** Lo que no puede hacer esperar a las teclas ni a la pantalla: armar listas y consultarle cosas a Android. */
+    private final ExecutorService trabajo = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "umbral-trabajo");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicBoolean estadoPendiente = new AtomicBoolean();
+    private final Map<String, String> nombres = new ConcurrentHashMap<>();
+    private volatile String version;
+    /** La última tecla mandada por el control de Google (código y hora), para saber cuánto demora en llegar. */
+    private volatile long[] ultimaGoogle = {0, 0};
+    private final int[] demorasGoogle = new int[30];
+    private int nDemorasGoogle;
+    private final SabeMantener sabeMantener = new SabeMantener();
     private final Runnable redNueva = () -> {
         NombreLocal n = nombreLocal;
         if (n != null) n.reiniciar();
@@ -136,11 +192,32 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         iniciarNombre();
         vigilarDepuracion();
         if (Store.adbActivo(app)) principal.postDelayed(() -> revivirDepuracion("al partir Umbral TV"), 4000);
+        // La lista de apps queda armada antes de que alguien la pida (el menú o el celular).
+        principal.postDelayed(() -> trabajar(() -> Apps.lista(app)), 2500);
         activa = this;
+    }
+
+    private void trabajar(Runnable r) {
+        try {
+            trabajo.execute(() -> {
+                try {
+                    r.run();
+                } catch (RuntimeException ignorado) {
+                    // lo que falle aquí no corta lo que viene
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // el servicio se está cerrando
+        }
     }
 
     void detener() {
         if (activa == this) activa = null;
+        // Soltar una tecla manda un mensaje por la red: no se puede en el hilo principal.
+        Thread m = new Thread(mantener::detener, "umbral-mantener-cierre");
+        m.setDaemon(true);
+        m.start();
+        trabajo.shutdownNow();
         try {
             if (servidor != null) servidor.detener();
             if (control != null) control.detener();
@@ -321,7 +398,25 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     void enPantalla(String paquete) {
         if (paquete == null || paquete.equals(enPantalla)) return;
         enPantalla = paquete;
-        difundir(estado());
+        avisarEstado();
+    }
+
+    /** Se instaló, actualizó o borró una app: la lista de los celulares conectados se renueva sola. */
+    void appsCambiaron() {
+        nombres.clear();
+        trabajar(() -> difundir(apps()));
+    }
+
+    /**
+     * Manda el estado a los celulares desde otro hilo, juntando los cambios seguidos: lo piden cosas que pasan en el
+     * hilo principal, por donde también pasan las teclas de la tele.
+     */
+    private void avisarEstado() {
+        if (servidor == null || servidor.conectados() == 0 || !estadoPendiente.compareAndSet(false, true)) return;
+        trabajar(() -> {
+            estadoPendiente.set(false);
+            difundir(estado());
+        });
     }
 
     /* ---------- servidor ---------- */
@@ -331,22 +426,26 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         cuidarWifi(false);
         s.enviar(estado());
         s.enviar(ajustes());
-        s.enviar(apps());
-        s.enviar(perfiles());
-        s.enviar(textos());
-        difundir(estado());
+        // Las listas van aparte: mientras se arman, las teclas ya se atienden.
+        trabajar(() -> {
+            s.enviar(apps());
+            s.enviar(perfiles());
+            s.enviar(textos());
+            difundir(estado());
+        });
     }
 
     @Override
     public void cerrada(ServidorRemoto.Sesion s) {
+        mantener.soltar(s);
         cuidarWifi(false);
-        difundir(estado());
+        avisarEstado();
     }
 
     @Override
     public byte[] icono(String paquete) {
         try {
-            return Apps.image(app, paquete, false);
+            return Apps.iconoCelular(app, paquete);
         } catch (RuntimeException e) {
             return null;
         }
@@ -361,19 +460,33 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             return;
         }
         String t = m.optString("t");
-        // Avisa a la interfaz que hay actividad (para el modo AFK), sin llenarla de llamadas en cada tecla.
+        // Primero lo que no puede esperar. Las teclas llegan solas a la interfaz de Umbral, sin avisarle nada más.
+        switch (t) {
+            case "ping":
+                s.enviar("{\"t\":\"pong\",\"n\":" + m.optLong("n") + "}");
+                return;
+            case "tecla":
+                tecla(s, m.optString("k"));
+                return;
+            case "baja":
+                mantener.apretar(s, m.optString("k"), m.optLong("n"));
+                return;
+            case "sigue":
+                mantener.sigue(s, m.optLong("n"));
+                return;
+            case "sube":
+                mantener.soltar(s, m.optLong("n"));
+                return;
+            default:
+                break;
+        }
+        // Avisa a la interfaz que hay actividad (para el modo AFK).
         long ahora = SystemClock.uptimeMillis();
-        if (!t.equals("ping") && ahora - ultimaActividad > 3000) {
+        if (ahora - ultimaActividad > 3000) {
             ultimaActividad = ahora;
             MainActivity.ejecutar("umbral.actividad()");
         }
         switch (t) {
-            case "ping":
-                s.enviar("{\"t\":\"pong\"}");
-                break;
-            case "tecla":
-                tecla(s, m.optString("k"));
-                break;
             case "texto":
                 escribir(s, m.optString("v"));
                 break;
@@ -386,9 +499,12 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                     MainActivity.ejecutar("umbral.textoListo()");
                     break;
                 }
-                Perfiles.recordar(app, m.optString("v"));
                 tecla(s, "enter");
-                s.enviar(textos());
+                String escrito = m.optString("v");
+                trabajar(() -> {
+                    Perfiles.recordar(app, escrito);
+                    s.enviar(textos());
+                });
                 break;
             case "app":
                 abrirApp(s, m.optString("pkg"));
@@ -409,7 +525,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 revivirDepuracion("al tocar Activar en el celular");
                 adb.activar();
                 aviso(s, "Mira la tele: si pregunta «¿Permitir la depuración?», marca «Permitir siempre» y acepta con el control de la tele.");
-                difundir(estado());
+                avisarEstado();
                 break;
             case "animaciones":
                 animaciones(s, m.optString("v"));
@@ -417,7 +533,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             case "adb-desactivar":
                 Store.setAdbActivo(app, false);
                 adb.desactivar();
-                difundir(estado());
+                avisarEstado();
                 break;
             case "perfil-guardar":
                 aviso(s, siError(Perfiles.guardar(app, m.optString("nombre"), m.optString("app"), m.optString("pin")),
@@ -464,7 +580,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             case "bloquear":
                 Store.lock(app);
                 servicio.mostrarBloqueo();
-                difundir(estado());
+                avisarEstado();
                 break;
             case "umbral":
                 servicio.irAlInicio();
@@ -498,19 +614,24 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         return control.conectado() || adb.conectado();
     }
 
-    private void tecla(ServidorRemoto.Sesion s, String k) {
+    /** Aprieta y suelta una tecla. Devuelve si salió por algún lado. */
+    private boolean tecla(ServidorRemoto.Sesion s, String k) {
         Integer codigo = TECLAS.get(k);
-        if (codigo == null) return;
-        if (control.conectado() && control.tecla(codigo)) return;
+        if (codigo == null) return false;
+        if (DE_UMBRAL.contains(k) && MainActivity.tecla(codigo)) return true;
+        // Inicio y Atrás los hace el propio servicio, sin dar la vuelta por el control de Google. Con la tele en espera
+        // sí van por él, porque además la despiertan.
+        if (pantalla || !control.conectado()) {
+            if (k.equals("inicio")) {
+                servicio.irAlInicio();
+                return true;
+            }
+            if (k.equals("atras") && servicio.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) return true;
+        }
+        if (porGoogle(codigo)) return true;
 
         AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
         switch (k) {
-            case "atras":
-                servicio.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
-                return;
-            case "inicio":
-                servicio.irAlInicio();
-                return;
             case "play":
             case "anterior":
             case "siguiente":
@@ -520,30 +641,28 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
                 long t = SystemClock.uptimeMillis();
                 audio.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, codigo, 0));
                 audio.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, codigo, 0));
-                return;
+                return true;
             case "vol+":
             case "vol-":
             case "silencio":
                 int dir = k.equals("vol+") ? AudioManager.ADJUST_RAISE
                         : k.equals("vol-") ? AudioManager.ADJUST_LOWER : AudioManager.ADJUST_TOGGLE_MUTE;
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI);
-                return;
+                return true;
             case "power":
-                if (adb.tecla(codigo)) return;
-                if (Build.VERSION.SDK_INT >= 28 && servicio.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)) return;
+                if (adb.tecla(codigo)) return true;
+                if (Build.VERSION.SDK_INT >= 28 && servicio.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)) return true;
                 aviso(s, SIN_CONTROL_APPS);
-                return;
+                return false;
             case "buscar":
-                if (adb.tecla(codigo)) return;
-                if (Store.isLocked(app)) return;
-                if (iniciar(new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH))) return;
+                if (adb.tecla(codigo)) return true;
+                if (Store.isLocked(app)) return false;
+                if (iniciar(new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH))) return true;
                 break;
             default:
                 break;
         }
-        // Dentro de Umbral TV la tecla va directo a la interfaz (lo más rápido).
-        if (MainActivity.tecla(codigo)) return;
-        if (adb.tecla(codigo)) return;
+        if (adb.tecla(codigo)) return true;
         if (Build.VERSION.SDK_INT >= 33) {
             int accion = -1;
             if (codigo == KeyEvent.KEYCODE_DPAD_UP) accion = AccessibilityService.GLOBAL_ACTION_DPAD_UP;
@@ -551,9 +670,105 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             else if (codigo == KeyEvent.KEYCODE_DPAD_LEFT) accion = AccessibilityService.GLOBAL_ACTION_DPAD_LEFT;
             else if (codigo == KeyEvent.KEYCODE_DPAD_RIGHT) accion = AccessibilityService.GLOBAL_ACTION_DPAD_RIGHT;
             else if (codigo == KeyEvent.KEYCODE_DPAD_CENTER) accion = AccessibilityService.GLOBAL_ACTION_DPAD_CENTER;
-            if (accion != -1 && servicio.performGlobalAction(accion)) return;
+            if (accion != -1 && servicio.performGlobalAction(accion)) return true;
         }
         aviso(s, SIN_CONTROL_APPS);
+        return false;
+    }
+
+    private boolean porGoogle(int codigo) {
+        if (!control.conectado()) return false;
+        ultimaGoogle = new long[]{codigo, SystemClock.uptimeMillis()};
+        return control.tecla(codigo);
+    }
+
+    /** El servicio vio pasar una tecla: si es la que se acaba de mandar por el control de Google, se sabe cuánto demoró. */
+    void llegoTecla(int codigo, long hora) {
+        sabeMantener.bajo(codigo, hora);
+        long[] p = ultimaGoogle;
+        long demora = hora - p[1];
+        if (p[0] != codigo || demora < 0 || demora > 2000) return;
+        ultimaGoogle = new long[]{0, 0};
+        synchronized (demorasGoogle) {
+            demorasGoogle[nDemorasGoogle++ % demorasGoogle.length] = (int) demora;
+        }
+    }
+
+    /** El servicio vio soltarse una tecla que estuvo "largo" ms apretada. */
+    void seSolto(int codigo, long hora, long largo) {
+        sabeMantener.subio(codigo, hora, largo);
+    }
+
+    private String demoraGoogle() {
+        int[] d;
+        synchronized (demorasGoogle) {
+            d = java.util.Arrays.copyOf(demorasGoogle, Math.min(nDemorasGoogle, demorasGoogle.length));
+        }
+        if (d.length == 0) return "";
+        java.util.Arrays.sort(d);
+        return d[d.length / 2] + " ms (peor " + d[d.length - 1] + ")";
+    }
+
+    /** Lo que demora cada tramo dentro de la tele, para saber dónde se va el tiempo. */
+    private String tiempos() {
+        List<String> l = new ArrayList<>();
+        String g = demoraGoogle();
+        SabeMantener.Respuesta r = sabeMantener.respuesta();
+        if (!g.isEmpty()) {
+            l.add("control de Google " + g + (r == SabeMantener.Respuesta.SI ? ", deja teclas apretadas"
+                    : r == SabeMantener.Respuesta.NO ? ", no deja teclas apretadas" : ""));
+        }
+        String t = servicio.demoraTeclas();
+        if (!t.isEmpty()) l.add("teclas de la tele " + t);
+        if (!MainActivity.ritmo.isEmpty()) l.add("menú " + MainActivity.ritmo);
+        return l.isEmpty() ? "todavía sin medir" : android.text.TextUtils.join(" · ", l);
+    }
+
+    /* ---------- teclas que se mantienen apretadas (Mantener) ---------- */
+
+    @Override
+    public Mantener.Via apretar(Object celular, String k) {
+        Integer codigo = TECLAS.get(k);
+        if (codigo == null) return null;
+        if (DE_UMBRAL.contains(k) && MainActivity.apretar(codigo, 0)) return UMBRAL;
+        SabeMantener.Respuesta r = sabeMantener.respuesta();
+        if (r == SabeMantener.Respuesta.SI) {
+            if (dejarApretada(codigo)) return GOOGLE;
+        } else if (porGoogle(codigo)) {
+            return r == SabeMantener.Respuesta.NO ? GOOGLE_TOQUES : GOOGLE_A_PRUEBA;
+        }
+        if (!tecla((ServidorRemoto.Sesion) celular, k)) return null;
+        return adb.activo() && !adb.rapido() ? TOQUES_LENTOS : TOQUES;
+    }
+
+    @Override
+    public void repetir(Mantener.Via via, Object celular, String k, int vez) {
+        if (via == UMBRAL) MainActivity.apretar(TECLAS.get(k), vez);
+        else if (adb.pendientes() < 2) tecla((ServidorRemoto.Sesion) celular, k);   // si va atrasada, no se le juntan más
+    }
+
+    @Override
+    public void sostener(Mantener.Via via, String k) {
+        dejarApretada(TECLAS.get(k));
+    }
+
+    private boolean dejarApretada(int codigo) {
+        if (!control.conectado()) return false;
+        long ahora = SystemClock.uptimeMillis();
+        ultimaGoogle = new long[]{codigo, ahora};
+        sabeMantener.apretar(codigo, ahora);
+        return control.apretar(codigo);
+    }
+
+    @Override
+    public void soltar(Mantener.Via via, String k) {
+        int codigo = TECLAS.get(k);
+        if (via == UMBRAL) {
+            MainActivity.soltar(codigo);
+        } else if (via == GOOGLE || via == GOOGLE_A_PRUEBA) {
+            sabeMantener.soltar(codigo, SystemClock.uptimeMillis());
+            control.soltar(codigo);
+        }
     }
 
     private void escribir(ServidorRemoto.Sesion s, String v) {
@@ -954,6 +1169,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             if (voz != null) d.append(" · voz de la tele: ").append(voz.descripcion());
         }
         d.append('\n');
+        d.append("Tiempos: ").append(tiempos()).append('\n');
         d.append("Configuración inicial: ").append(ajusteSeguro("user_setup_complete")).append('\n');
         boolean depuracion = depuracionLista();
         d.append("Control por depuración: ").append(depuracion ? "activo" : "apagado").append('\n');
@@ -1140,12 +1356,12 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private void codigo(ServidorRemoto.Sesion s, String v) {
         String error = control.codigo(v);
         aviso(s, error != null ? error : "¡Listo! Quedó vinculado: en unos segundos el celular maneja todas las apps.");
-        difundir(estado());
+        avisarEstado();
     }
 
     @Override
     public void estado(ControlTV.Estado e) {
-        difundir(estado());
+        avisarEstado();
     }
 
     @Override
@@ -1156,7 +1372,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     @Override
     public void vinculacion(boolean ok, String detalle) {
         if (!ok) difundir(avisoJson("No se pudo pedir el código: " + detalle));
-        difundir(estado());
+        avisarEstado();
     }
 
     @Override
@@ -1340,7 +1556,7 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
         } else if (e == ControlAdb.Estado.OLVIDO && !google) {
             difundir(avisoJson("La tele olvidó el permiso de depuración. Si lo necesitas, toca Reintentar en Ajustes › Control de apps y acepta en la tele marcando «Permitir siempre»."));
         }
-        difundir(estado());
+        avisarEstado();
     }
 
     /* ---------- que la depuración no se apague ---------- */
@@ -1549,9 +1765,11 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
             o.put("manejaApps", control != null && adb != null && manejaApps());
             o.put("app", enPantalla);
             o.put("appNombre", nombreApp(enPantalla));
-            o.put("version", Updater.currentName(app));
+            if (version == null) version = Updater.currentName(app);
+            o.put("version", version);
             o.put("conectados", servidor == null ? 0 : servidor.conectados());
             o.put("voz", control != null && control.aceptaVoz());
+            o.put("tiempos", tiempos());
             String fijo = nombreFijo();
             if (fijo != null) o.put("local", fijo);
             String ip = Red.ipLocal(app);
@@ -1577,8 +1795,8 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
 
     private String apps() {
         try {
-            return new JSONObject().put("t", "apps").put("lista", Apps.list(app)).toString();
-        } catch (JSONException | RuntimeException e) {
+            return "{\"t\":\"apps\",\"lista\":" + Apps.lista(app) + "}";
+        } catch (RuntimeException e) {
             return "{\"t\":\"apps\",\"lista\":[]}";
         }
     }
@@ -1603,9 +1821,13 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente {
     private String nombreApp(String paquete) {
         if (paquete == null || paquete.isEmpty()) return "";
         if (paquete.equals(app.getPackageName())) return "Umbral TV";
+        String sabido = nombres.get(paquete);
+        if (sabido != null) return sabido;
         try {
             PackageManager pm = app.getPackageManager();
-            return pm.getApplicationLabel(pm.getApplicationInfo(paquete, 0)).toString();
+            String nombre = pm.getApplicationLabel(pm.getApplicationInfo(paquete, 0)).toString();
+            nombres.put(paquete, nombre);
+            return nombre;
         } catch (PackageManager.NameNotFoundException | RuntimeException e) {
             return paquete;
         }
