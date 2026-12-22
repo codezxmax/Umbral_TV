@@ -766,8 +766,13 @@ final class Acciones implements ServidorRemoto.Manejador, ControlTV.Oyente, Mant
         if (via == UMBRAL) {
             MainActivity.soltar(codigo);
         } else if (via == GOOGLE || via == GOOGLE_A_PRUEBA) {
-            sabeMantener.soltar(codigo, SystemClock.uptimeMillis());
+            long ahora = SystemClock.uptimeMillis();
+            sabeMantener.soltar(codigo, ahora);
             control.soltar(codigo);
+            // Por si esta tele no hiciera caso del aviso de soltar: un toque normal también la suelta.
+            principal.postDelayed(() -> {
+                if (sabeMantener.quedoPegada(codigo, ahora)) trabajar(() -> control.tecla(codigo));
+            }, 600);
         }
     }
 

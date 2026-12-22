@@ -49,6 +49,16 @@ final class SabeMantener {
         if (!revisada && codigo == this.codigo && hora >= desde) llego = true;
     }
 
+    /**
+     * El aviso de soltar mandado en "soltada" no hizo efecto: Android la vio bajar y todavía no la ve subir. Cuenta
+     * como falla, y hay que soltarla de otra forma.
+     */
+    synchronized boolean quedoPegada(int codigo, long soltada) {
+        if (revisada || !llego || hasta != soltada || codigo != this.codigo) return false;
+        falla();
+        return true;
+    }
+
     /** Android vio subir una tecla que estuvo "largo" ms apretada. */
     synchronized void subio(int codigo, long hora, long largo) {
         if (revisada || !llego || codigo != this.codigo || hora < desde) return;

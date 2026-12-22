@@ -59,6 +59,7 @@ final class ControlTV {
     private static final int SOLTAR = 2;             // RemoteDirection.END_LONG
     private static final int CORTA = 3;              // RemoteDirection.SHORT
     private static final int SIN_MENSAJES_MS = 20000; // la tele hace ping cada 5 s
+    private static final long VINCULADA_MS = 12_000;  // recién vinculada, un rechazo no es definitivo
 
     private final File carpeta;
     private final String nombre;
@@ -86,6 +87,8 @@ final class ControlTV {
     private boolean tieneCampoContador;
 
     private volatile SSLSocket vinculando;
+    /** Cuándo la tele aceptó el código (System.nanoTime), o 0. */
+    private volatile long recienVinculada;
 
     private final Object voz = new Object();
     private boolean vozPedida;
@@ -305,6 +308,10 @@ final class ControlTV {
             switch (r) {
                 case RECHAZADO:
                     fallas = 0;
+                    if (recienVinculada != 0 && System.nanoTime() - recienVinculada < VINCULADA_MS * 1_000_000L) {
+                        dormir(1000);   // acaba de aceptar el código: puede demorar en guardarlo
+                        break;
+                    }
                     cambiar(Estado.SIN_VINCULAR);
                     pausa = 2000;
                     dormir(10 * 60 * 1000L);   // se despierta antes al terminar de vincular
@@ -560,6 +567,7 @@ final class ControlTV {
         cerrar(s);
         vinculando = null;
         borrarHuella();
+        recienVinculada = System.nanoTime();
         cambiar(Estado.CONECTANDO);
         despertar();
         return null;

@@ -62,6 +62,8 @@ public class UmbralService extends AccessibilityService {
     private static final long CHECK_MS = 900;
     private static final int MAX_RETRIES = 3;
     private static final long REVISAR_MS = 2 * 60 * 1000L;
+    /** Muestra el código al vincular: no es algo para continuar viendo. */
+    private static final String REMOTO_GOOGLE = "com.google.android.tv.remote.service";
 
     private volatile Set<String> otherHomes = new HashSet<>();   // "paquete/clase" de otros inicios
     private volatile Set<String> allowed = new HashSet<>();
@@ -268,7 +270,7 @@ public class UmbralService extends AccessibilityService {
             return;
         }
         // La última app que se usó, para la tarjeta "Continuar" del menú.
-        if (lanzables.contains(pkg) && !pkg.startsWith("com.android.tv.settings")) {
+        if (lanzables.contains(pkg) && !pkg.startsWith("com.android.tv.settings") && !pkg.equals(REMOTO_GOOGLE)) {
             try {
                 Continuar.ultimaApp(this, pkg);
             } catch (RuntimeException ignorado) {
